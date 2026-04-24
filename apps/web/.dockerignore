@@ -4,6 +4,7 @@ node_modules
 .agents
 .env
 .DS_Store
+._*
 playwright-report
 test-results
 coverage

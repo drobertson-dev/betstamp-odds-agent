@@ -126,9 +126,6 @@ const handleNewThread = () => {
 }
 
 const isDeletingThread = (threadId: string) => deletingThreadIds.value.has(threadId)
-const deleteDialogPreview = computed(() =>
-  threadPendingDelete.value ? getThreadPreview(threadPendingDelete.value) : ''
-)
 const pendingDeleteThreadId = computed(() => threadPendingDelete.value?.thread_id ?? '')
 const isPendingDeleteInFlight = computed(
   () => !!pendingDeleteThreadId.value && isDeletingThread(pendingDeleteThreadId.value)
@@ -390,11 +387,8 @@ onBeforeUnmount(() => {
           </div>
         </DialogHeader>
 
-        <div class="rounded-md border bg-muted/30 p-3">
-          <div class="truncate text-sm font-medium">
-            {{ deleteDialogPreview }}
-          </div>
-          <div class="mt-1 break-all font-mono text-xs text-muted-foreground">
+        <div class="min-w-0 overflow-hidden rounded-md border bg-muted/30 p-3">
+          <div class="break-all font-mono text-xs text-muted-foreground">
             {{ pendingDeleteThreadId }}
           </div>
         </div>
