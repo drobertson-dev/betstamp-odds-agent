@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
+from betstamp_agent.server import (
+    _history_response,
+    _persist_betstamp_artifacts,
+    _thread_response,
+)
 from betstamp_agent.tools import get_market_snapshot
-from betstamp_agent.server import _history_response, _thread_response
 
 
 def test_domain_tool_is_registered_with_expected_name() -> None:
@@ -54,3 +59,33 @@ def test_open_source_runtime_shapes_thread_and_history_responses() -> None:
     assert thread["extracted"]["preview"] == "Generate the Betstamp briefing."
     assert history[0]["values"]["messages"][0]["type"] == "human"
     assert history[0]["checkpoint"]["thread_id"] == "thread-1"
+
+
+def test_runtime_persists_latest_snapshot_and_briefing_memory(monkeypatch: Any) -> None:
+    class FakeStore:
+        def __init__(self) -> None:
+            self.writes: dict[tuple[tuple[str, ...], str], dict[str, Any]] = {}
+
+        def put(self, namespace: tuple[str, ...], key: str, value: dict[str, Any]) -> None:
+            self.writes[(namespace, key)] = value
+
+    store = FakeStore()
+    monkeypatch.setattr("betstamp_agent.server.get_runtime_backend", lambda: (None, store))
+
+    artifacts = _persist_betstamp_artifacts(
+        {
+            "messages": [
+                {"type": "human", "content": "Generate today's market briefing."},
+                {"type": "tool", "content": "BETSTAMP MARKET SNAPSHOT\nScope: 10 games."},
+                {"type": "ai", "content": "# Betstamp Market Briefing\nUseful analysis."},
+            ]
+        }
+    )
+
+    snapshot = store.writes[(("filesystem",), "/betstamp/latest-snapshot.md")]
+    briefing = store.writes[(("filesystem",), "/betstamp/latest-briefing.md")]
+
+    assert snapshot["content"][0] == "BETSTAMP MARKET SNAPSHOT"
+    assert briefing["content"][0] == "# Betstamp Market Briefing"
+    assert artifacts["latest_snapshot_path"] == "/artifacts/betstamp/latest-snapshot.md"
+    assert artifacts["latest_briefing_path"] == "/artifacts/betstamp/latest-briefing.md"

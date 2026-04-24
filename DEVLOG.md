@@ -20,6 +20,8 @@ What AI initially got wrong or had to correct:
 - The original UI had a generic assistant setup screen. The demo now defaults to the `agent` graph; a blank thread automatically starts the briefing prompt while the rest of the UI stays as normal chat.
 - Docker only reads `.env` values when containers are created. After adding provider keys, the runtime/web containers need to be recreated. If the Postgres password changes after the volume exists, the local demo volume needs to be reset or the DB password must be migrated manually.
 - The official LangGraph API container requires LangGraph Cloud/LangSmith licensing for its Postgres runtime. I replaced it with a small open-source FastAPI compatibility runtime that exposes only the thread/history/run endpoints this demo UI needs.
+- The first custom `/runs/stream` endpoint buffered `ainvoke()` and only returned at the end. It now uses LangGraph `astream()` and sends incremental NDJSON events through the Nuxt websocket bridge.
+- The first compact snapshot overcorrected and omitted too much broad-brief context. The default tool output now includes all 10 game consensus rows, no-vig fair odds, exact stale timestamps, compact arbitrage/value facts, sportsbook rankings, and math/confidence notes while staying small enough for the model context.
 
 ## Prompt Iteration
 
@@ -29,7 +31,7 @@ The final agent prompt is stricter:
 
 - Call `get_market_snapshot()` before a briefing.
 - Use fixed briefing sections: Market Overview, Flagged Anomalies, Value And Arbitrage Opportunities, Sportsbook Quality Rankings, Math Notes, Unknowns And Confidence.
-- Reuse thread state for follow-ups when possible.
+- Reuse thread state plus `/artifacts/betstamp/latest-snapshot.md` and `/artifacts/betstamp/latest-briefing.md` for follow-ups when possible.
 - Re-query with narrower scope only when needed.
 - Do not invent extra business tools.
 - Show auditable math without exposing hidden chain-of-thought.
@@ -41,10 +43,13 @@ The final agent prompt is stricter:
 - **Docker Compose VPS target:** Caddy, Nuxt, runtime, Postgres, and Redis are enough for this demo. No MinIO/S3 clone is needed yet.
 - **External LLM API:** The app stack is self-contained, but the model stays external for reasoning quality and reliable tool use.
 - **Tests around seeded facts:** The sample data includes stale rows, outliers, and arbitrage. Tests lock those signals down directly.
+- **Persistent agent memory:** DeepAgents memory/artifact paths are backed by Postgres instead of an in-process store, so the latest generated briefing and snapshot survive container restarts.
+- **Execution escape hatch:** The runtime keeps DeepAgents' built-in local file/shell tools pointed at the Docker `/workspace` volume for deeper inspection or quick calculation scripts when a follow-up truly needs it.
 
 ## Verification Log
 
-- `uv run --python 3.13 --extra dev pytest -q` in `apps/runtime`: 16 passed.
+- `uv run --python 3.13 --extra dev pytest -q` in `apps/runtime`: 20 passed.
+- `uv run --python 3.13 --extra dev ruff check src tests`: passed.
 - `pnpm --dir apps/web test -- --run`: 3 passed.
 - `pnpm --dir apps/web build`: passed.
 - `docker compose config`: passed.

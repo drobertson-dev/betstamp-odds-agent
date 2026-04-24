@@ -7,6 +7,7 @@ AI-powered odds agent for the Betstamp take-home. The app ingests the provided s
 - `apps/runtime`: Python 3.13 FastAPI runtime that invokes the DeepAgents/LangGraph agent and persists demo threads in Postgres.
 - `apps/runtime/src/betstamp_agent/tools/market_snapshot.py`: the single domain tool, `get_market_snapshot()`.
 - `apps/runtime/src/betstamp_agent/domain`: typed odds loading, odds math, anomaly detection, best-price logic, vig/no-vig, arbitrage, and sportsbook quality scoring.
+- `apps/runtime/src/betstamp_agent/persistent_store.py`: Postgres-backed LangGraph store used for DeepAgents memory and briefing artifacts.
 - `apps/web`: Nuxt/Vue chat UI adapted from the Waymark LangGraph UI.
 - `docker-compose.yml`: VPS-ready stack with Caddy, Nuxt, the odds-agent runtime, Postgres, and Redis.
 
@@ -26,7 +27,12 @@ The `get_market_snapshot()` tool returns:
 - sportsbook quality rankings
 - missing-data and confidence warnings
 
-The agent prompt requires a tool call before a daily briefing. Follow-up chat answers from the saved thread state/tool result when possible and asks for a narrower snapshot when needed.
+The agent prompt requires a tool call before a daily briefing. The runtime also saves the latest snapshot and generated briefing into DeepAgents memory paths:
+
+- `/artifacts/betstamp/latest-snapshot.md`
+- `/artifacts/betstamp/latest-briefing.md`
+
+Follow-up chat answers from saved thread state and these memory artifacts when possible, then asks for a narrower snapshot when needed. DeepAgents also provides the local `/workspace` execution environment through its built-in file and shell tools as an escape hatch for deeper inspection.
 
 ## Local Setup
 
@@ -104,7 +110,7 @@ docker compose config
 
 Passing locally:
 
-- Runtime tests: `16 passed`
+- Runtime tests: `20 passed`
 - Frontend tests: `3 passed`
 - Nuxt production build
 - `docker compose config`

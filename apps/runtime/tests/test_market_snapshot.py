@@ -72,8 +72,30 @@ def test_tool_returns_compact_text_instead_of_full_snapshot_json() -> None:
     assert "BETSTAMP MARKET SNAPSHOT" in result
     assert "Stale-line candidates" in result
     assert "Arbitrage candidates" in result
+    assert "Math and confidence notes" in result
     assert "raw records" in result
     assert '"vig_no_vig_facts"' not in result
+
+
+def test_default_tool_briefing_scope_includes_every_game_consensus() -> None:
+    result = get_market_snapshot.invoke({})
+
+    for game_id in [
+        "nba_20260320_atl_cha",
+        "nba_20260320_chi_tor",
+        "nba_20260320_cle_okc",
+        "nba_20260320_dal_phx",
+        "nba_20260320_den_mil",
+        "nba_20260320_gsw_nyk",
+        "nba_20260320_lal_bos",
+        "nba_20260320_mia_phi",
+        "nba_20260320_min_sac",
+        "nba_20260320_por_uta",
+    ]:
+        assert game_id in result
+
+    assert "Boston Celtics 66.05% fair -195" in result
+    assert "updated 2026-03-19T09:15:00Z" in result
 
 
 def test_tool_supports_narrow_brief_scope() -> None:

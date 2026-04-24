@@ -26,6 +26,7 @@ agent = create_deep_agent(
     store=store,
     memory=[
         "/memories/betstamp-operator.md",
+        "/artifacts/betstamp/latest-snapshot.md",
         "/artifacts/betstamp/latest-briefing.md",
     ],
     middleware=cast(list[AgentMiddleware], []),

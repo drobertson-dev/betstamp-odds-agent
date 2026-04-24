@@ -5,17 +5,25 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
+from betstamp_agent.persistent_store import file_value, normalize_database_uri
+from betstamp_agent.runtime_factory import get_runtime_backend
 from betstamp_agent.settings import settings
 
 
@@ -39,14 +47,11 @@ class RunStreamRequest(BaseModel):
 
 
 def _database_uri() -> str:
-    uri = settings.database_uri
-    if uri.startswith("postgres://"):
-        return "postgresql://" + uri.removeprefix("postgres://")
-    return uri
+    return normalize_database_uri(settings.database_uri)
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _connect() -> psycopg.Connection:
@@ -132,7 +137,7 @@ def _history_response(row: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def _format_time(value: Any) -> str:
     if isinstance(value, datetime):
-        return value.astimezone(timezone.utc).isoformat()
+        return value.astimezone(UTC).isoformat()
     return str(value)
 
 
@@ -327,6 +332,65 @@ def _merge_messages(existing: list[Any], incoming: list[Any]) -> list[dict[str, 
     return merged
 
 
+def _messages_from_values(values: dict[str, Any]) -> list[dict[str, Any]]:
+    messages = values.get("messages", [])
+    return [message for message in messages if isinstance(message, dict)] if isinstance(messages, list) else []
+
+
+def _latest_message_text(messages: list[dict[str, Any]], message_type: str) -> str | None:
+    for message in reversed(messages):
+        if _message_type(message) != message_type:
+            continue
+        text = _content_to_text(message.get("content", ""))
+        if text:
+            return text
+    return None
+
+
+def _latest_snapshot_text(messages: list[dict[str, Any]]) -> str | None:
+    for message in reversed(messages):
+        if _message_type(message) != "tool":
+            continue
+        text = _content_to_text(message.get("content", ""))
+        if "BETSTAMP MARKET SNAPSHOT" in text:
+            return text
+    return None
+
+
+def _run_requested_briefing(messages: list[dict[str, Any]]) -> bool:
+    human_text = "\n".join(
+        _content_to_text(message.get("content", ""))
+        for message in messages
+        if _message_type(message) == "human"
+    ).lower()
+    triggers = ("brief", "briefing", "daily", "market scan", "anomaly scan", "value scan", "fresh run")
+    return any(trigger in human_text for trigger in triggers)
+
+
+def _persist_betstamp_artifacts(values: dict[str, Any]) -> dict[str, Any]:
+    messages = _messages_from_values(values)
+    snapshot_text = _latest_snapshot_text(messages)
+    briefing_text = _latest_message_text(messages, "ai") if _run_requested_briefing(messages) else None
+
+    _, store = get_runtime_backend()
+    if store is None:
+        return {}
+
+    artifacts: dict[str, Any] = {}
+    if snapshot_text:
+        store.put(("filesystem",), "/betstamp/latest-snapshot.md", file_value(snapshot_text))
+        artifacts["latest_snapshot_path"] = "/artifacts/betstamp/latest-snapshot.md"
+        artifacts["latest_snapshot_chars"] = len(snapshot_text)
+    if briefing_text:
+        store.put(("filesystem",), "/betstamp/latest-briefing.md", file_value(briefing_text))
+        artifacts["latest_briefing_path"] = "/artifacts/betstamp/latest-briefing.md"
+        artifacts["latest_briefing_chars"] = len(briefing_text)
+
+    if artifacts:
+        artifacts["updated_at"] = _now()
+    return artifacts
+
+
 async def _invoke_agent(messages: list[dict[str, Any]], thread_id: str) -> dict[str, Any]:
     from betstamp_agent.app.agent import agent
 
@@ -470,6 +534,10 @@ async def run_stream(body: RunStreamRequest) -> StreamingResponse:
             await asyncio.to_thread(_save_values, body.thread_id, {"messages": messages}, "error")
             yield _stream_line("error", {"message": str(exc), "name": exc.__class__.__name__})
             return
+
+        artifacts = await asyncio.to_thread(_persist_betstamp_artifacts, latest_values)
+        if artifacts:
+            latest_values = {**latest_values, "betstamp_artifacts": artifacts}
 
         saved = await asyncio.to_thread(_save_values, body.thread_id, latest_values, "idle")
         yield _stream_line(
