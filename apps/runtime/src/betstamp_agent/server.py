@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 
 import psycopg
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -342,6 +344,46 @@ async def _invoke_agent(messages: list[dict[str, Any]], thread_id: str) -> dict[
     return {"messages": [_message_to_dict(message) for message in raw_messages]}
 
 
+def _stream_line(event: str, data: Any) -> str:
+    return json.dumps({"event": event, "data": data}, separators=(",", ":"), default=str) + "\n"
+
+
+def _normalize_graph_stream_item(item: Any) -> tuple[str, Any] | None:
+    if isinstance(item, tuple):
+        if len(item) == 2 and isinstance(item[0], str):
+            return item[0], item[1]
+        if len(item) == 3 and isinstance(item[1], str):
+            return item[1], item[2]
+    return None
+
+
+async def _stream_agent(messages: list[dict[str, Any]], thread_id: str) -> AsyncIterator[tuple[str, Any]]:
+    from betstamp_agent.app.agent import agent
+
+    lc_messages = [_dict_to_message(message) for message in messages]
+    async for item in agent.astream(
+        {"messages": lc_messages},
+        config={
+            "configurable": {
+                "thread_id": thread_id,
+                "project_slug": "betstamp-odds-agent",
+            }
+        },
+        stream_mode=["messages", "values"],
+    ):
+        normalized = _normalize_graph_stream_item(item)
+        if normalized is None:
+            continue
+        mode, chunk = normalized
+        if mode == "messages":
+            message = chunk[0] if isinstance(chunk, tuple) and chunk else chunk
+            yield "messages", [_message_to_dict(message)]
+        elif mode == "values" and isinstance(chunk, dict):
+            raw_messages = chunk.get("messages", [])
+            if isinstance(raw_messages, list):
+                yield "values", {"messages": [_message_to_dict(message) for message in raw_messages]}
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await asyncio.to_thread(_init_db)
@@ -392,7 +434,7 @@ async def delete_thread(thread_id: str) -> dict[str, bool]:
 
 
 @app.post("/runs/stream")
-async def run_stream(body: RunStreamRequest) -> dict[str, Any]:
+async def run_stream(body: RunStreamRequest) -> StreamingResponse:
     row = await asyncio.to_thread(_load_thread, body.thread_id)
     if row is None:
         row = await asyncio.to_thread(
@@ -414,19 +456,34 @@ async def run_stream(body: RunStreamRequest) -> dict[str, Any]:
 
     messages = _merge_messages(existing_messages, incoming_messages)
 
-    await asyncio.to_thread(_save_values, body.thread_id, {"messages": messages}, "running")
-    try:
-        values = await _invoke_agent(messages, body.thread_id)
-    except Exception as exc:
-        await asyncio.to_thread(_save_values, body.thread_id, {"messages": messages}, "error")
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    async def event_stream() -> AsyncIterator[str]:
+        await asyncio.to_thread(_save_values, body.thread_id, {"messages": messages}, "running")
+        yield _stream_line("metadata", {"thread_id": body.thread_id})
 
-    saved = await asyncio.to_thread(_save_values, body.thread_id, values, "idle")
+        latest_values: dict[str, Any] = {"messages": messages}
+        try:
+            async for event, data in _stream_agent(messages, body.thread_id):
+                if event == "values" and isinstance(data, dict):
+                    latest_values = _coerce_values(data)
+                yield _stream_line(event, data)
+        except Exception as exc:
+            await asyncio.to_thread(_save_values, body.thread_id, {"messages": messages}, "error")
+            yield _stream_line("error", {"message": str(exc), "name": exc.__class__.__name__})
+            return
 
-    return {
-        "values": _coerce_values(saved.get("values")),
-        "checkpoint": {
-            "checkpoint_id": saved["checkpoint_id"],
-            "thread_id": body.thread_id,
-        },
-    }
+        saved = await asyncio.to_thread(_save_values, body.thread_id, latest_values, "idle")
+        yield _stream_line(
+            "values",
+            _coerce_values(saved.get("values")),
+        )
+        yield _stream_line(
+            "metadata",
+            {
+                "checkpoint": {
+                    "checkpoint_id": saved["checkpoint_id"],
+                    "thread_id": body.thread_id,
+                }
+            },
+        )
+
+    return StreamingResponse(event_stream(), media_type="application/x-ndjson")

@@ -44,6 +44,33 @@ const ensureContext = (peer: unknown): StreamContext => {
   return { streams }
 }
 
+async function* readNdjson(response: Response): AsyncGenerator<Record<string, unknown>> {
+  if (!response.body) return
+
+  const decoder = new TextDecoder()
+  const reader = response.body.getReader()
+  let buffer = ''
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed) continue
+      yield JSON.parse(trimmed) as Record<string, unknown>
+    }
+  }
+
+  buffer += decoder.decode()
+  const trimmed = buffer.trim()
+  if (trimmed) yield JSON.parse(trimmed) as Record<string, unknown>
+}
+
 export default defineWebSocketHandler({
   open(peer) {
     ensureContext(peer)
@@ -91,25 +118,47 @@ export default defineWebSocketHandler({
     try {
       console.log(`[WS] Starting stream: thread=${data.threadId} assistant=${data.assistantId}`)
       console.log(`[WS] Payload:`, JSON.stringify(payload, null, 2))
-      const result = await runtimeFetch<{
-        values?: unknown
-        checkpoint?: unknown
-      }>('/runs/stream', {
+      const response = await fetch(runtimeUrl('/runs/stream'), {
         method: 'POST',
-        body: {
+        headers: {
+          'content-type': 'application/json',
+          ...getRuntimeHeaders(),
+        },
+        body: JSON.stringify({
           thread_id: data.threadId,
           assistant_id: data.assistantId,
           payload,
-        },
+        }),
         signal: controller.signal,
       })
 
-      peer.send({
-        type: 'stream',
-        id: data.id,
-        event: 'values',
-        data: result.values ?? {},
-      })
+      if (!response.ok) {
+        let message = response.statusText
+        try {
+          const body = (await response.json()) as { detail?: unknown; message?: unknown }
+          message =
+            typeof body.detail === 'string'
+              ? body.detail
+              : typeof body.message === 'string'
+                ? body.message
+                : message
+        } catch {
+          // keep the status text
+        }
+        throw new Error(message || `Runtime request failed with ${response.status}`)
+      }
+
+      for await (const chunk of readNdjson(response)) {
+        const event = typeof chunk.event === 'string' ? chunk.event : 'values'
+        peer.send({
+          type: 'stream',
+          id: data.id,
+          event,
+          data: chunk.data ?? {},
+        })
+        if (event === 'error') break
+      }
+
       console.log(`[WS] Stream complete`)
       peer.send({ type: 'end', id: data.id })
     } catch (error) {

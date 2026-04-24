@@ -18,15 +18,15 @@ import MessageUsage from '~/components/thread/messages/MessageUsage.vue'
 const props = defineProps<{
   message: Message
   isLoading: boolean
+  hideToolCalls?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'regenerate', parentCheckpoint: Checkpoint | null | undefined): void
 }>()
 
-const route = useRoute()
 const hideToolCalls = computed(() => {
-  return route.query.hideToolCalls === 'true'
+  return props.hideToolCalls === true
 })
 
 const { stream: thread } = useStream()

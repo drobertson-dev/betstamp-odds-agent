@@ -10,8 +10,8 @@ describe('Betstamp demo UI helpers', () => {
     expect(DEFAULT_ASSISTANT_ID).toBe('agent')
   })
 
-  it('builds a briefing prompt that forces the domain tool first', () => {
-    expect(BRIEFING_PROMPT).toContain('get_market_snapshot')
+  it('builds a briefing prompt that asks for a normal analyst briefing', () => {
+    expect(BRIEFING_PROMPT).toContain('market snapshot tool')
     expect(BRIEFING_PROMPT).toContain('market overview')
     expect(BRIEFING_PROMPT).toContain('sportsbook quality rankings')
   })

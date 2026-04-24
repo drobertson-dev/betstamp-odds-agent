@@ -207,6 +207,7 @@ watch(
               v-else
               :message="message"
               :isLoading="isLoading"
+              :hide-tool-calls="hideToolCalls"
               @regenerate="handleRegenerate"
             />
           </template>

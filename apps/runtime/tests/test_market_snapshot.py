@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from betstamp_agent.domain.snapshot import build_market_snapshot
+from betstamp_agent.tools import get_market_snapshot
 
 
 def test_snapshot_includes_expected_scope() -> None:
@@ -61,3 +62,31 @@ def test_snapshot_ranks_sportsbook_quality() -> None:
 
     assert rankings[0]["sportsbook"] == "Pinnacle"
     assert any(item["sportsbook"] == "Caesars" and item["stale_count"] >= 1 for item in rankings)
+
+
+def test_tool_returns_compact_text_instead_of_full_snapshot_json() -> None:
+    result = get_market_snapshot.invoke({})
+
+    assert isinstance(result, str)
+    assert len(result) < 8000
+    assert "BETSTAMP MARKET SNAPSHOT" in result
+    assert "Stale-line candidates" in result
+    assert "Arbitrage candidates" in result
+    assert "raw records" in result
+    assert '"vig_no_vig_facts"' not in result
+
+
+def test_tool_supports_narrow_brief_scope() -> None:
+    result = get_market_snapshot.invoke(
+        {
+            "team_query": "Knicks",
+            "markets": ["moneyline"],
+            "detail_level": "brief",
+            "max_items": 2,
+        }
+    )
+
+    assert "1 games" in result
+    assert "nba_20260320_gsw_nyk" in result
+    assert "markets=moneyline" in result
+    assert len(result) < 3000

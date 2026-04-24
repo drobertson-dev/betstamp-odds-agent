@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
@@ -42,6 +42,148 @@ class MarketSnapshotInput(BaseModel):
         ge=0.5,
         description="Flag spread/total lines this many points from consensus.",
     )
+    detail_level: Literal["brief", "standard"] = Field(
+        default="standard",
+        description="Controls how many compact analyst facts are returned. Use brief for quick follow-ups.",
+    )
+    max_items: int = Field(
+        default=5,
+        ge=1,
+        le=10,
+        description="Maximum items per section in the compact text response.",
+    )
+
+
+def _fmt_odds(value: Any) -> str:
+    if isinstance(value, int | float):
+        return f"+{value:g}" if value > 0 else f"{value:g}"
+    return str(value)
+
+
+def _line(item: dict[str, Any]) -> str:
+    if "line" in item:
+        return f" {item['line']:+g}" if isinstance(item["line"], int | float) else f" {item['line']}"
+    return ""
+
+
+def _format_consensus(game: dict[str, Any]) -> str:
+    consensus = game.get("consensus", {})
+    parts = [f"{game['game_id']}: {game['matchup']}"]
+    moneyline = consensus.get("moneyline")
+    if isinstance(moneyline, dict):
+        parts.append(
+            f"ML fav {moneyline['favorite']} "
+            f"(home {moneyline['home_no_vig_probability_pct']}%, away {moneyline['away_no_vig_probability_pct']}%)"
+        )
+    spread = consensus.get("spread")
+    if isinstance(spread, dict):
+        parts.append(f"spread {spread['favorite']} / home {spread['consensus_home_line']:+g}")
+    total = consensus.get("total")
+    if isinstance(total, dict):
+        parts.append(f"total {total['consensus_total']:g}")
+    return " | ".join(parts)
+
+
+def _format_snapshot_text(snapshot: dict[str, Any], *, detail_level: str, max_items: int) -> str:
+    summary = snapshot["summary"]
+    scope = snapshot["requested_scope"]
+    section_limit = min(max_items, 3 if detail_level == "brief" else max_items)
+
+    lines: list[str] = [
+        "BETSTAMP MARKET SNAPSHOT",
+        (
+            f"Scope: {summary['games_in_scope']} games, {summary['odds_records_in_scope']} records, "
+            f"markets={', '.join(scope['markets'])}, books={len(summary['sportsbooks_in_scope'])}."
+        ),
+        (
+            f"Flags: {summary['stale_candidate_count']} stale, "
+            f"{summary['outlier_candidate_count']} outliers, "
+            f"{summary['arbitrage_candidate_count']} arbitrage candidates, "
+            f"{summary['warning_count']} warnings."
+        ),
+        "",
+        "Consensus overview:",
+    ]
+
+    for game in snapshot["games"][: section_limit if detail_level == "brief" else max_items]:
+        lines.append(f"- {_format_consensus(game)}")
+
+    stale = snapshot["stale_line_candidates"][:section_limit]
+    lines.extend(["", "Stale-line candidates:"])
+    if stale:
+        for item in stale:
+            lines.append(f"- {item['game_id']} {item['sportsbook']}: {item['lag_minutes']:g} min stale. {item['reason']}")
+    else:
+        lines.append("- None above threshold.")
+
+    outliers = snapshot["outlier_candidates"][:section_limit]
+    lines.extend(["", "Outlier candidates:"])
+    if outliers:
+        for item in outliers:
+            if item["market"] == "moneyline":
+                lines.append(
+                    f"- {item['game_id']} {item['sportsbook']} ML {item['team']} {_fmt_odds(item['odds'])}: "
+                    f"{item['delta_probability_points']:+g} probability points vs consensus."
+                )
+            else:
+                lines.append(
+                    f"- {item['game_id']} {item['sportsbook']} {item['market']} {item.get('line')}: "
+                    f"{item['delta_points']:+g} points vs consensus."
+                )
+    else:
+        lines.append("- None above threshold.")
+
+    arbitrage = snapshot["arbitrage_candidates"][:section_limit]
+    lines.extend(["", "Arbitrage candidates:"])
+    if arbitrage:
+        for item in arbitrage:
+            legs = "; ".join(
+                f"{leg['side']} at {leg['sportsbook']} {_fmt_odds(leg['odds'])}" for leg in item["legs"]
+            )
+            lines.append(
+                f"- {item['game_id']} {item['market']}: {item['profit_pct_before_limits']}% before limits "
+                f"(hold {item['hold_pct']}%). Legs: {legs}."
+            )
+    else:
+        lines.append("- None detected.")
+
+    lines.extend(["", "Best available prices/lines:"])
+    best_rows: list[str] = []
+    for game in snapshot["games"]:
+        for item in game["best_available"]:
+            best_rows.append(
+                f"- {game['game_id']} {item['market']} {item['side']}{_line(item)} "
+                f"at {item['sportsbook']} {_fmt_odds(item['odds'])}"
+            )
+            if len(best_rows) >= section_limit:
+                break
+        if len(best_rows) >= section_limit:
+            break
+    lines.extend(best_rows or ["- None available in scope."])
+
+    lines.extend(["", "Sportsbook quality ranking:"])
+    for item in snapshot["sportsbook_quality_rankings"][:section_limit]:
+        lines.append(
+            f"- {item['sportsbook']}: {item['tier']}, score {item['quality_score']}, "
+            f"avg margin {item['average_margin_pct']}%, stale {item['stale_count']}, outliers {item['outlier_count']}."
+        )
+
+    warnings = snapshot["missing_data_warnings"][:section_limit]
+    lines.extend(["", "Warnings:"])
+    if warnings:
+        for item in warnings:
+            lines.append(f"- {item['message']}")
+    else:
+        lines.append("- No missing-data warnings in scope.")
+
+    lines.extend(
+        [
+            "",
+            "Tool note: raw records and full per-book vig tables are intentionally omitted to keep context small. "
+            "Call again with game_ids, team_query, markets, or sportsbooks for a narrower drilldown.",
+        ]
+    )
+    return "\n".join(lines)
 
 
 @tool(args_schema=MarketSnapshotInput)
@@ -53,14 +195,17 @@ def get_market_snapshot(
     stale_minutes: Annotated[int, "Minutes behind market freshness threshold"] = 120,
     price_outlier_probability_delta: Annotated[float, "No-vig probability outlier threshold"] = 0.08,
     line_outlier_points: Annotated[float, "Spread/total line outlier threshold"] = 2.0,
-) -> dict:
-    """Return a deterministic normalized odds-market snapshot for Betstamp analysis.
+    detail_level: Annotated[Literal["brief", "standard"], "Compact response detail level"] = "standard",
+    max_items: Annotated[int, "Maximum items per section"] = 5,
+) -> str:
+    """Return a compact deterministic odds-market snapshot for Betstamp analysis.
 
     Use this before generating briefings or answering detailed market follow-ups. The tool
     performs the odds math; the agent should interpret, rank, and explain the results.
+    Use filters for narrow follow-ups instead of inspecting the raw dataset.
     """
 
-    return build_market_snapshot(
+    snapshot = build_market_snapshot(
         game_ids=game_ids,
         team_query=team_query,
         markets=markets,
@@ -69,3 +214,4 @@ def get_market_snapshot(
         price_outlier_probability_delta=price_outlier_probability_delta,
         line_outlier_points=line_outlier_points,
     )
+    return _format_snapshot_text(snapshot, detail_level=detail_level, max_items=max_items)

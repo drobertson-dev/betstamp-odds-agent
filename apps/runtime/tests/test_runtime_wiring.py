@@ -14,8 +14,9 @@ def test_domain_tool_is_registered_with_expected_name() -> None:
 def test_prompt_requires_snapshot_before_briefing() -> None:
     prompt = Path("src/betstamp_agent/app/PROMPT.md").read_text(encoding="utf-8")
 
-    assert "Call `get_market_snapshot()` before writing the briefing" in prompt
+    assert "use `get_market_snapshot()` first" in prompt
     assert "Do not invent additional business tools" in prompt
+    assert "Do not inspect the raw JSON dataset" in prompt
 
 
 def test_runtime_does_not_include_gcp_or_firebase_routes() -> None:
