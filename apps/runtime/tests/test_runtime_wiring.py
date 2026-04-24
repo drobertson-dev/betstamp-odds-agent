@@ -22,10 +22,26 @@ def test_prompt_requires_snapshot_before_briefing() -> None:
 
     assert "use `get_market_snapshot()` first" in prompt
     assert "Do not invent additional business tools" in prompt
-    assert "Do not inspect the raw JSON dataset" in prompt
+    assert "Do not inspect the raw source records" in prompt
     assert "Use the existing thread state first" in prompt
     assert "runtime saves the displayed briefing" in prompt
     assert "Do not mention that files were saved" in prompt
+    assert "Do not call it a dataset, sample, or demo" in prompt
+    assert "Never assume a specific league or sport" in prompt
+    assert "configured odds source may cover any sport" in prompt.lower()
+    assert "Do not restate every event" in prompt
+    assert "Rank anomalies and opportunities by actionability" in prompt
+    assert "Do not invoke outside reputation" in prompt
+    assert "Treat `get_market_snapshot()` output as authoritative" in prompt
+    assert "preserve the distinction between raw odds" in prompt
+    assert "Do not say an opportunity is live" in prompt
+    assert "compact bullets" not in prompt
+    assert "markdown tables" not in prompt
+    assert "Executive Read" not in prompt
+    assert "one compact ranked line" not in prompt
+    assert "10 NBA games" not in prompt
+    assert "tool-computed median view" in prompt
+    assert "distinguish hold, underround, and stake ROI" in prompt
 
 
 def test_runtime_does_not_include_gcp_or_firebase_routes() -> None:

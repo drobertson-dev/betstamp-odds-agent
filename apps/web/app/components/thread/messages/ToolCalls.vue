@@ -1,84 +1,64 @@
 <script setup lang="ts">
-import { isComplexValue } from './utils'
+import {
+  formatToolArgs,
+  getToolArgsCount,
+  normalizeToolCall,
+  type ToolCallLike,
+} from '~/lib/tool-calls'
 
-type ToolCallLike = {
-  name?: string
-  id?: string
-  args?: unknown
-  type?: string
-}
-
-defineProps<{
+const props = defineProps<{
   toolCalls: ToolCallLike[]
 }>()
 
 function getLabel(toolCall: ToolCallLike): string {
-  if (toolCall.type === 'server_tool_call') return 'Server Tool Call'
+  const normalized = normalizeToolCall(toolCall)
+  if (normalized.type === 'server_tool_call') return 'Server Tool Call'
   return 'Tool Call'
 }
 
-function getArgsCount(toolCall: ToolCallLike): number {
-  if (!toolCall.args) return 0
-  if (typeof toolCall.args !== 'object') return 1
-  if (Array.isArray(toolCall.args)) return toolCall.args.length
-  return Object.keys(toolCall.args as Record<string, unknown>).length
-}
-
 function getArgsSummary(toolCall: ToolCallLike): string {
-  const count = getArgsCount(toolCall)
+  const count = getToolArgsCount(normalizeToolCall(toolCall).args)
   if (count === 0) return 'no args'
   if (count === 1) return '1 arg'
   return `${count} args`
 }
 
-function formatArgs(toolCall: ToolCallLike): string {
-  if (!toolCall.args) return '{}'
-
-  if (typeof toolCall.args === 'string') return toolCall.args
-
-  if (isComplexValue(toolCall.args)) {
-    try {
-      return JSON.stringify(toolCall.args, null, 2)
-    } catch {
-      // fallthrough
-    }
-  }
-
-  return String(toolCall.args)
-}
+const normalizedToolCalls = computed(() =>
+  props.toolCalls.map((toolCall) => normalizeToolCall(toolCall))
+)
 </script>
 
 <template>
   <div
     v-if="toolCalls && toolCalls.length > 0"
-    class="flex flex-col gap-2"
+    class="flex min-w-0 max-w-full flex-col gap-2"
   >
     <details
-      v-for="(tc, idx) in toolCalls"
+      v-for="(tc, idx) in normalizedToolCalls"
       :key="idx"
-      class="rounded-md border bg-muted/40"
+      class="min-w-0 max-w-full rounded-md border bg-muted/40"
     >
-      <summary class="flex cursor-pointer items-center justify-between gap-2 px-3 py-2">
-        <div class="flex items-center gap-2">
+      <summary class="flex min-w-0 cursor-pointer items-center justify-between gap-2 px-3 py-2">
+        <div class="flex min-w-0 items-center gap-2">
           <span class="text-xs font-semibold tracking-wide text-muted-foreground">
             {{ getLabel(tc) }}
           </span>
-          <code class="rounded bg-muted/60 px-1 py-0.5 text-xs">
+          <code class="truncate rounded bg-muted/60 px-1 py-0.5 text-xs">
             {{ tc.name || 'tool' }}
           </code>
           <span class="text-xs text-muted-foreground">{{ getArgsSummary(tc) }}</span>
         </div>
         <code
           v-if="tc.id"
-          class="text-xs text-muted-foreground"
+          class="min-w-0 break-all text-xs text-muted-foreground"
         >
           {{ tc.id }}
         </code>
       </summary>
       <div class="px-3 pb-3">
         <pre
-          class="max-h-80 overflow-auto rounded bg-muted/30 p-2 font-mono text-xs whitespace-pre-wrap"
-          >{{ formatArgs(tc) }}</pre
+          class="max-h-80 overflow-x-hidden overflow-y-auto rounded bg-muted/30 p-2 font-mono text-xs whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+          >{{ formatToolArgs(tc.args) }}</pre
         >
       </div>
     </details>

@@ -1,4 +1,4 @@
-import { defineEventHandler, getRouterParam } from 'h3'
+import { createError, defineEventHandler, getRouterParam } from 'h3'
 
 export default defineEventHandler(async (event) => {
   const threadId = getRouterParam(event, 'threadId')

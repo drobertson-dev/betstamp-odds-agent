@@ -1,5 +1,13 @@
 <script setup lang="ts">
 import type { SidebarProps } from '@/components/ui/sidebar'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import NavUser from '@/components/NavUser.vue'
 import type { Thread } from '@langchain/langgraph-sdk'
 import { useThreads } from '~/composables/useThreads'
@@ -14,12 +22,6 @@ const data = {
     email: 'Betstamp review',
     avatar: '/avatars/shadcn.jpg',
   },
-  navMain: [
-    {
-      title: 'Odds Agent',
-      icon: 'lucide:chart-candlestick',
-    },
-  ],
 }
 
 const route = useRoute()
@@ -28,7 +30,12 @@ const assistantId = computed(() => (route.query.assistantId as string | undefine
 const activeThreadId = computed(() => route.query.threadId as string | undefined)
 
 const searchQuery = ref('')
-const { getThreads, threads, threadsLoading, threadsRefreshing } = useThreads()
+const deletingThreadIds = ref(new Set<string>())
+const threadPendingDelete = ref<Thread | null>(null)
+const deleteDialogOpen = ref(false)
+const deleteError = ref('')
+let deleteDialogCleanupTimer: ReturnType<typeof setTimeout> | undefined
+const { deleteThread, getThreads, threads, threadsLoading, threadsRefreshing } = useThreads()
 
 const refreshThreads = async (options?: { background?: boolean }) => {
   if (!assistantId.value) return
@@ -118,6 +125,83 @@ const handleNewThread = () => {
   router.push({ query: nextQuery })
 }
 
+const isDeletingThread = (threadId: string) => deletingThreadIds.value.has(threadId)
+const deleteDialogPreview = computed(() =>
+  threadPendingDelete.value ? getThreadPreview(threadPendingDelete.value) : ''
+)
+const pendingDeleteThreadId = computed(() => threadPendingDelete.value?.thread_id ?? '')
+const isPendingDeleteInFlight = computed(
+  () => !!pendingDeleteThreadId.value && isDeletingThread(pendingDeleteThreadId.value)
+)
+
+const setThreadDeleting = (threadId: string, deleting: boolean) => {
+  const next = new Set(deletingThreadIds.value)
+  if (deleting) {
+    next.add(threadId)
+  } else {
+    next.delete(threadId)
+  }
+  deletingThreadIds.value = next
+}
+
+const handleDeleteThread = (thread: Thread) => {
+  if (isDeletingThread(thread.thread_id)) return
+  if (deleteDialogCleanupTimer) clearTimeout(deleteDialogCleanupTimer)
+  deleteError.value = ''
+  threadPendingDelete.value = thread
+  deleteDialogOpen.value = true
+}
+
+const scheduleDeleteDialogCleanup = () => {
+  if (deleteDialogCleanupTimer) clearTimeout(deleteDialogCleanupTimer)
+  deleteDialogCleanupTimer = setTimeout(() => {
+    if (!deleteDialogOpen.value) {
+      threadPendingDelete.value = null
+    }
+  }, 220)
+}
+
+const closeDeleteDialog = () => {
+  if (isPendingDeleteInFlight.value) return
+  deleteDialogOpen.value = false
+  deleteError.value = ''
+  scheduleDeleteDialogCleanup()
+}
+
+const handleDeleteDialogOpenChange = (open: boolean) => {
+  if (open) {
+    deleteDialogOpen.value = true
+    return
+  }
+  closeDeleteDialog()
+}
+
+const confirmDeleteThread = async () => {
+  const thread = threadPendingDelete.value
+  if (!thread || isDeletingThread(thread.thread_id)) return
+
+  setThreadDeleting(thread.thread_id, true)
+  deleteError.value = ''
+  try {
+    await deleteThread(thread.thread_id)
+    if (thread.thread_id === activeThreadId.value) {
+      const nextQuery = { ...route.query }
+      delete (nextQuery as Record<string, unknown>).threadId
+      await router.push({ query: nextQuery })
+    }
+    deleteDialogOpen.value = false
+    scheduleDeleteDialogCleanup()
+  } catch (error) {
+    console.error('Error deleting thread:', error)
+    deleteError.value = 'Could not delete this thread. Please try again.'
+  } finally {
+    setThreadDeleting(thread.thread_id, false)
+  }
+}
+
+onBeforeUnmount(() => {
+  if (deleteDialogCleanupTimer) clearTimeout(deleteDialogCleanupTimer)
+})
 </script>
 
 <template>
@@ -156,28 +240,7 @@ const handleNewThread = () => {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent class="px-1.5 md:px-0">
-            <SidebarMenu>
-              <SidebarMenuItem
-                v-for="item in data.navMain"
-                :key="item.title"
-              >
-                <SidebarMenuButton
-                  :is-active="item.title === 'Odds Agent'"
-                  class="justify-center px-2.5 md:px-2"
-                  :aria-label="item.title"
-                  :title="item.title"
-                >
-                  <Icon :name="item.icon" />
-                  <span class="sr-only">{{ item.title }}</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
+      <SidebarContent />
       <SidebarFooter>
         <NavUser :user="data.user" />
       </SidebarFooter>
@@ -245,36 +308,127 @@ const handleNewThread = () => {
             </div>
 
             <template v-else>
-              <NuxtLink
+              <div
                 v-for="thread in filteredThreads"
                 :key="thread.thread_id"
-                :to="{ query: { ...route.query, threadId: thread.thread_id } }"
-                class="flex flex-col items-start gap-2 border-b p-4 text-sm leading-tight whitespace-nowrap last:border-b-0 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                :class="
-                  thread.thread_id === activeThreadId
-                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                    : ''
-                "
-                @click.prevent="handleThreadClick(thread.thread_id)"
+                class="group/thread relative"
               >
-                <div class="flex items-center gap-2">
-                  <span class="max-w-62.5 truncate font-medium text-ellipsis">{{
-                    getThreadPreview(thread)
-                  }}</span>
-                  <span class="ml-auto text-xs text-muted-foreground">
-                    {{ formatThreadDate(thread.updated_at) }}
-                  </span>
-                </div>
-                <span
-                  class="line-clamp-2 w-65 text-xs whitespace-break-spaces text-muted-foreground"
+                <NuxtLink
+                  :to="{ query: { ...route.query, threadId: thread.thread_id } }"
+                  class="flex flex-col items-start gap-2 border-b p-4 text-sm leading-tight whitespace-nowrap last:border-b-0 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                  :class="
+                    thread.thread_id === activeThreadId
+                      ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                      : ''
+                  "
+                  @click.prevent="handleThreadClick(thread.thread_id)"
                 >
-                  {{ thread.thread_id }}
-                </span>
-              </NuxtLink>
+                  <div class="flex items-center gap-2">
+                    <span class="max-w-62.5 truncate font-medium text-ellipsis">{{
+                      getThreadPreview(thread)
+                    }}</span>
+                    <span class="ml-auto text-xs text-muted-foreground">
+                      {{ formatThreadDate(thread.updated_at) }}
+                    </span>
+                  </div>
+                  <span class="line-clamp-2 w-65 text-xs whitespace-break-spaces text-muted-foreground">
+                    {{ thread.thread_id }}
+                  </span>
+                </NuxtLink>
+
+                <button
+                  type="button"
+                  class="absolute right-4 bottom-2 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 group-hover/thread:opacity-100"
+                  :aria-label="`Delete thread ${getThreadPreview(thread)}`"
+                  :title="`Delete ${getThreadPreview(thread)}`"
+                  :disabled="isDeletingThread(thread.thread_id)"
+                  @click.stop.prevent="handleDeleteThread(thread)"
+                >
+                  <Icon
+                    v-if="isDeletingThread(thread.thread_id)"
+                    name="heroicons:arrow-path"
+                    :size="16"
+                    class="animate-spin"
+                  />
+                  <Icon
+                    v-else
+                    name="lucide:trash-2"
+                    :size="16"
+                  />
+                </button>
+              </div>
             </template>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
     </Sidebar>
+
+    <Dialog
+      :open="deleteDialogOpen"
+      @update:open="handleDeleteDialogOpenChange"
+    >
+      <DialogContent
+        class="max-w-md p-5"
+        :show-close="!isPendingDeleteInFlight"
+      >
+        <DialogHeader class="text-left">
+          <div class="flex items-start gap-3">
+            <div class="flex size-10 shrink-0 items-center justify-center rounded-md bg-destructive/10 text-destructive">
+              <Icon
+                name="lucide:trash-2"
+                :size="20"
+              />
+            </div>
+            <div class="min-w-0">
+              <DialogTitle class="text-base">
+                Delete thread?
+              </DialogTitle>
+              <DialogDescription class="mt-1">
+                This removes the conversation from the thread list. This action cannot be undone.
+              </DialogDescription>
+            </div>
+          </div>
+        </DialogHeader>
+
+        <div class="rounded-md border bg-muted/30 p-3">
+          <div class="truncate text-sm font-medium">
+            {{ deleteDialogPreview }}
+          </div>
+          <div class="mt-1 break-all font-mono text-xs text-muted-foreground">
+            {{ pendingDeleteThreadId }}
+          </div>
+        </div>
+
+        <p
+          v-if="deleteError"
+          class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          {{ deleteError }}
+        </p>
+
+        <DialogFooter>
+          <Button
+            variant="outline"
+            :disabled="isPendingDeleteInFlight"
+            @click="closeDeleteDialog"
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="destructive"
+            :disabled="isPendingDeleteInFlight"
+            @click="confirmDeleteThread"
+          >
+            <Icon
+              v-if="isPendingDeleteInFlight"
+              name="heroicons:arrow-path"
+              :size="16"
+              class="animate-spin"
+            />
+            Delete
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </Sidebar>
 </template>

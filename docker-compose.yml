@@ -33,7 +33,7 @@ services:
     environment:
       DATABASE_URI: postgres://${POSTGRES_USER:-langgraph}:${POSTGRES_PASSWORD:-langgraph}@postgres:5432/${POSTGRES_DB:-langgraph}
       REDIS_URI: redis://redis:6379
-      DEFAULT_AGENT_MODEL: ${DEFAULT_AGENT_MODEL:-anthropic:claude-sonnet-4-5-20250929}
+      DEFAULT_AGENT_MODEL: ${DEFAULT_AGENT_MODEL:-anthropic:claude-opus-4-6}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       WORKSPACE_ROOT: /workspace

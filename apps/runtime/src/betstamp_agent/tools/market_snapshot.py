@@ -13,11 +13,11 @@ from betstamp_agent.domain.snapshot import build_market_snapshot
 class MarketSnapshotInput(BaseModel):
     game_ids: list[str] | None = Field(
         default=None,
-        description="Optional exact game_id filters. Omit to analyze every game in the sample dataset.",
+        description="Optional exact event/game id filters. Omit to analyze every event in the current odds snapshot.",
     )
     team_query: str | None = Field(
         default=None,
-        description="Optional case-insensitive team name search, such as 'Knicks' or 'Boston'.",
+        description="Optional case-insensitive team or city search from the loaded odds source.",
     )
     markets: list[MarketName] | None = Field(
         default=None,
@@ -30,7 +30,7 @@ class MarketSnapshotInput(BaseModel):
     stale_minutes: int = Field(
         default=120,
         ge=1,
-        description="Flag rows this many minutes behind the freshest line in the same game.",
+        description="Flag rows this many minutes behind the freshest line in the same event.",
     )
     price_outlier_probability_delta: float = Field(
         default=0.08,
@@ -73,6 +73,15 @@ def _fair_odds(probability_pct: float) -> int:
     return implied_probability_to_american(probability_pct / 100)
 
 
+def _quality_status(tier: str) -> str:
+    return {
+        "strong": "clean",
+        "watch": "clean",
+        "review": "review",
+        "avoid_or_review": "review before use",
+    }.get(tier, tier.replace("_", " "))
+
+
 def _format_consensus(game: dict[str, Any]) -> str:
     consensus = game.get("consensus", {})
     parts = [f"{game['game_id']}: {game['matchup']}"]
@@ -96,20 +105,29 @@ def _format_consensus(game: dict[str, Any]) -> str:
 def _format_snapshot_text(snapshot: dict[str, Any], *, detail_level: str, max_items: int) -> str:
     dataset = snapshot["dataset"]
     summary = snapshot["summary"]
+    outlier_summary = snapshot["outlier_summary"]
     scope = snapshot["requested_scope"]
     section_limit = min(max_items, 3 if detail_level == "brief" else max_items)
     consensus_limit = section_limit if detail_level == "brief" else summary["games_in_scope"]
 
     lines: list[str] = [
         "BETSTAMP MARKET SNAPSHOT",
-        f"Dataset: generated {dataset['generated']}; sample data, not live odds.",
+        f"Snapshot generated: {dataset['generated']}.",
         (
-            f"Scope: {summary['games_in_scope']} games, {summary['odds_records_in_scope']} records, "
-            f"markets={', '.join(scope['markets'])}, books={len(summary['sportsbooks_in_scope'])}."
+            f"Line timestamps in scope: {dataset['line_timestamp_start']} to {dataset['line_timestamp_end']}."
+            if dataset.get("line_timestamp_start") and dataset.get("line_timestamp_end")
+            else "Line timestamps in scope: none."
+        ),
+        (
+            f"Coverage: sports={', '.join(summary['sports_in_scope']) or 'unknown'}, "
+            f"events={summary['games_in_scope']}, records={summary['odds_records_in_scope']}, "
+            f"markets={', '.join(scope['markets'])}, sportsbooks={len(summary['sportsbooks_in_scope'])}."
         ),
         (
             f"Flags: {summary['stale_candidate_count']} stale, "
-            f"{summary['outlier_candidate_count']} outliers, "
+            f"{summary['outlier_candidate_count']} outlier flags "
+            f"({outlier_summary['side_level_flags']} side-level, {outlier_summary['line_level_flags']} line-level; "
+            f"{outlier_summary['affected_events']} affected events, {outlier_summary['affected_books']} affected books), "
             f"{summary['arbitrage_candidate_count']} arbitrage candidates, "
             f"{summary['warning_count']} warnings."
         ),
@@ -159,13 +177,14 @@ def _format_snapshot_text(snapshot: dict[str, Any], *, detail_level: str, max_it
                 f"{leg['side']} at {leg['sportsbook']} {_fmt_odds(leg['odds'])}" for leg in item["legs"]
             )
             lines.append(
-                f"- {item['game_id']} {item['market']}: {item['profit_pct_before_limits']}% before limits "
-                f"(hold {item['hold_pct']}%). Legs: {legs}."
+                f"- {item['game_id']} {item['market']}: hold {item['hold_pct']}%, "
+                f"underround {item['underround_pct']}%, stake ROI {item['stake_roi_pct_before_limits']}% "
+                f"before limits. Legs: {legs}."
             )
     else:
         lines.append("- None detected.")
 
-    lines.extend(["", "Best moneyline prices by game:"])
+    lines.extend(["", "Best moneyline prices by event:"])
     best_rows: list[str] = []
     for game in snapshot["games"]:
         moneyline = [item for item in game["best_available"] if item["market"] == "moneyline"]
@@ -193,9 +212,9 @@ def _format_snapshot_text(snapshot: dict[str, Any], *, detail_level: str, max_it
     lines.extend(line_rows or ["- None available in scope."])
 
     lines.extend(["", "Sportsbook quality ranking:"])
-    for item in snapshot["sportsbook_quality_rankings"][:section_limit]:
+    for rank, item in enumerate(snapshot["sportsbook_quality_rankings"][:section_limit], start=1):
         lines.append(
-            f"- {item['sportsbook']}: {item['tier']}, score {item['quality_score']}, "
+            f"- {rank}. {item['sportsbook']} - {_quality_status(item['tier'])}: score {item['quality_score']}, "
             f"avg margin {item['average_margin_pct']}%, stale {item['stale_count']}, outliers {item['outlier_count']}."
         )
 
@@ -211,11 +230,15 @@ def _format_snapshot_text(snapshot: dict[str, Any], *, detail_level: str, max_it
         [
             "",
             "Math and confidence notes:",
-            f"- Stale threshold: {scope['stale_minutes']} minutes behind the freshest record in the same game.",
+            f"- Stale threshold: {scope['stale_minutes']} minutes behind the freshest record in the same event.",
             f"- Moneyline outlier threshold: {scope['price_outlier_probability_delta'] * 100:g} no-vig probability points.",
             f"- Spread/total outlier threshold: {scope['line_outlier_points']:g} points from consensus.",
+            "- Consensus lines/probabilities are medians from books in scope; no external weighting is applied.",
             "- Fair odds are no-vig American odds derived from normalized two-way probabilities.",
-            "- Arbitrage profit is theoretical before limits, bet rejection, stale data, and line movement.",
+            "- Arbitrage stake ROI is calculated as 1 / hold - 1; underround is 100% - hold.",
+            "- Arbitrage is theoretical before limits, bet rejection, stale data, and line movement.",
+            "- Preserve raw odds, raw implied probability, book no-vig probability, consensus no-vig probability, fair odds, hold, underround, and stake ROI as separate concepts.",
+            "- For briefings, synthesize the important signals rather than restating every consensus row.",
         ]
     )
 
@@ -245,7 +268,7 @@ def get_market_snapshot(
 
     Use this before generating briefings or answering detailed market follow-ups. The tool
     performs the odds math; the agent should interpret, rank, and explain the results.
-    Use filters for narrow follow-ups instead of inspecting the raw dataset.
+    Use filters for narrow follow-ups instead of inspecting the raw source records.
     """
 
     snapshot = build_market_snapshot(

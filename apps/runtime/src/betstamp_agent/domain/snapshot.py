@@ -401,6 +401,15 @@ def _outlier_candidates(
     return sorted(outliers, key=lambda item: abs(item.get("delta_probability_points", item.get("delta_points", 0))), reverse=True)
 
 
+def _outlier_summary(outliers: list[dict[str, Any]]) -> dict[str, int]:
+    return {
+        "side_level_flags": sum(1 for item in outliers if item.get("market") == "moneyline"),
+        "line_level_flags": sum(1 for item in outliers if item.get("market") in {"spread", "total"}),
+        "affected_events": len({item["game_id"] for item in outliers}),
+        "affected_books": len({item["sportsbook"] for item in outliers}),
+    }
+
+
 def _arbitrage_candidates(games: dict[str, list[OddsRecord]], markets: set[MarketName]) -> list[dict[str, Any]]:
     if "moneyline" not in markets:
         return []
@@ -429,7 +438,9 @@ def _arbitrage_candidates(games: dict[str, list[OddsRecord]], markets: set[Marke
                     "matchup": f"{first.away_team} @ {first.home_team}",
                     "market": "moneyline",
                     "hold_pct": pct(hold),
-                    "profit_pct_before_limits": pct(1 - hold),
+                    "underround_pct": pct(1 - hold),
+                    "stake_roi_pct_before_limits": pct((1 / hold) - 1),
+                    "profit_pct_before_limits": pct((1 / hold) - 1),
                     "legs": [
                         {
                             "side": first.home_team,
@@ -589,6 +600,8 @@ def build_market_snapshot(
         team_query=team_query,
         sportsbooks=sportsbooks,
     )
+    arbitrage = _arbitrage_candidates(games, requested_markets)
+    line_timestamps = [record.last_updated for record in records]
 
     game_snapshots: list[dict[str, Any]] = []
     for game_records in games.values():
@@ -616,6 +629,8 @@ def build_market_snapshot(
             "description": dataset.description,
             "generated": _as_iso(dataset.generated),
             "notes": dataset.notes,
+            "line_timestamp_start": _as_iso(min(line_timestamps)) if line_timestamps else None,
+            "line_timestamp_end": _as_iso(max(line_timestamps)) if line_timestamps else None,
         },
         "requested_scope": {
             "game_ids": game_ids,
@@ -629,16 +644,19 @@ def build_market_snapshot(
         "summary": {
             "games_in_scope": len(games),
             "odds_records_in_scope": len(records),
+            "sports_in_scope": sorted({record.sport for record in records}),
             "sportsbooks_in_scope": sorted({record.sportsbook for record in records}),
             "stale_candidate_count": len(stale),
             "outlier_candidate_count": len(outliers),
-            "arbitrage_candidate_count": len(_arbitrage_candidates(games, requested_markets)),
+            "outlier_summary": _outlier_summary(outliers),
+            "arbitrage_candidate_count": len(arbitrage),
             "warning_count": len(warnings),
         },
         "games": game_snapshots,
         "stale_line_candidates": stale,
         "outlier_candidates": outliers,
-        "arbitrage_candidates": _arbitrage_candidates(games, requested_markets),
+        "outlier_summary": _outlier_summary(outliers),
+        "arbitrage_candidates": arbitrage,
         "sportsbook_quality_rankings": _sportsbook_quality(
             records,
             stale_candidates=stale,

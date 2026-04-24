@@ -30,9 +30,9 @@ const outputStr = computed(() => {
 </script>
 
 <template>
-  <details class="rounded-md border bg-muted/40">
-    <summary class="flex cursor-pointer items-center justify-between gap-2 px-3 py-2">
-      <div class="flex items-center gap-2">
+  <details class="min-w-0 max-w-full rounded-md border bg-muted/40">
+    <summary class="flex min-w-0 cursor-pointer items-center justify-between gap-2 px-3 py-2">
+      <div class="flex min-w-0 items-center gap-2">
         <span class="text-xs font-semibold tracking-wide text-muted-foreground">
           Server Tool Result
         </span>
@@ -42,14 +42,14 @@ const outputStr = computed(() => {
       </div>
       <code
         v-if="toolCallId"
-        class="text-xs text-muted-foreground"
+        class="min-w-0 break-all text-xs text-muted-foreground"
       >
         {{ toolCallId }}
       </code>
     </summary>
     <div class="px-3 pb-3">
       <pre
-        class="max-h-96 overflow-auto rounded bg-muted/30 p-2 font-mono text-xs whitespace-pre-wrap"
+        class="max-h-96 overflow-x-hidden overflow-y-auto rounded bg-muted/30 p-2 font-mono text-xs whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
         >{{ outputStr }}</pre
       >
     </div>

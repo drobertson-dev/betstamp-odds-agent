@@ -17,10 +17,25 @@ const modelValue = useVModel(props, 'modelValue', emits, {
   passive: true,
   defaultValue: props.defaultValue,
 })
+
+const textareaRef = ref<HTMLTextAreaElement | null>(null)
+
+const focus = () => textareaRef.value?.focus()
+const select = () => textareaRef.value?.select()
+const setSelectionRange = (start: number, end: number, direction?: 'forward' | 'backward' | 'none') =>
+  textareaRef.value?.setSelectionRange(start, end, direction)
+
+defineExpose({
+  el: textareaRef,
+  focus,
+  select,
+  setSelectionRange,
+})
 </script>
 
 <template>
   <textarea
+    ref="textareaRef"
     v-model="modelValue"
     data-slot="textarea"
     :class="

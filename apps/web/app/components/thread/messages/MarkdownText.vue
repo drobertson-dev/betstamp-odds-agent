@@ -101,7 +101,10 @@ const renderedMarkdown = computed(() => {
 
 <style scoped>
 .markdown-text {
-  word-break: break-word;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: normal;
   overflow: hidden;
 }
 
@@ -109,7 +112,10 @@ const renderedMarkdown = computed(() => {
   padding: 1rem;
   border-radius: 0.375rem;
   background-color: rgb(var(--color-muted-rgb) / 0.5);
-  overflow-x: auto;
+  max-width: 100%;
+  overflow-x: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .markdown-text :deep(code) {
@@ -117,6 +123,8 @@ const renderedMarkdown = computed(() => {
   border-radius: 0.25rem;
   background-color: rgb(var(--color-muted-rgb) / 0.5);
   font-family: monospace;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 .markdown-text :deep(pre code) {
@@ -174,7 +182,9 @@ const renderedMarkdown = computed(() => {
 }
 
 .markdown-text :deep(.table-scroll-wrapper) {
+  max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   margin: 0.75rem 0;
   border-radius: 0.375rem;
   border: 1px solid var(--border);
@@ -183,8 +193,10 @@ const renderedMarkdown = computed(() => {
 .markdown-text :deep(table) {
   border-collapse: collapse;
   font-size: 0.875rem;
+  table-layout: auto;
   white-space: nowrap;
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
 }
 
 .markdown-text :deep(th),
@@ -192,11 +204,17 @@ const renderedMarkdown = computed(() => {
   border: 1px solid var(--border);
   padding: 0.5rem 0.75rem;
   text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .markdown-text :deep(td:last-child) {
   white-space: normal;
-  min-width: 200px;
+  min-width: 12rem;
+  max-width: 28rem;
+  overflow-wrap: break-word;
 }
 
 .markdown-text :deep(th) {

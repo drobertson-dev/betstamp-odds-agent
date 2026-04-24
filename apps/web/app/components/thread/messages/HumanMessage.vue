@@ -63,8 +63,8 @@ function handleSubmitEdit() {
 </script>
 
 <template>
-  <div :class="['group ml-auto flex items-center gap-2', isEditing && 'w-full max-w-xl']">
-    <div :class="['flex flex-col gap-2', isEditing && 'w-full']">
+  <div :class="['group ml-auto flex max-w-full min-w-0 items-center gap-2', isEditing && 'w-full max-w-xl']">
+    <div :class="['flex max-w-full min-w-0 flex-col gap-2', isEditing && 'w-full']">
       <EditableContent
         v-if="isEditing"
         v-model="editValue"
@@ -74,13 +74,13 @@ function handleSubmitEdit() {
       <template v-else>
         <p
           v-if="!hasNonTextBlocks"
-          class="rounded-3xl bg-muted px-4 py-2 text-left"
+          class="max-w-full rounded-3xl bg-muted px-4 py-2 text-left text-sm break-words whitespace-pre-wrap [overflow-wrap:anywhere]"
         >
           {{ contentString }}
         </p>
         <div
           v-else
-          class="flex flex-col items-end gap-2"
+          class="flex max-w-full min-w-0 flex-col items-end gap-2"
         >
           <ContentBlocks
             :blocks="contentBlocks"

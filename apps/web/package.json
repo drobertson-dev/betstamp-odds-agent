@@ -1,7 +1,11 @@
 {
   "name": "betstamp-odds-agent-web",
+  "version": "0.1.0",
+  "description": "Nuxt chat UI for the Betstamp odds agent demo.",
   "private": true,
   "type": "module",
+  "license": "UNLICENSED",
+  "author": "David Robertson",
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",

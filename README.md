@@ -13,6 +13,18 @@ AI-powered odds agent for the Betstamp take-home. The app ingests the provided s
 
 The key design choice is intentionally narrow: one strong domain snapshot tool gives the model a reliable market substrate without turning the project into a fake tool zoo. The LLM handles analyst judgment, briefing structure, explanation, and follow-up dialogue.
 
+## Eval Pack
+
+The repo includes a lightweight eval pack in `evals/`:
+
+- `core-market-qa.jsonl`: curated prompts with expected facts and red flags
+- `scorecard.md`: 100-point manual rubric for a briefing/follow-up run
+
+This is intentionally not a full LLM-as-judge harness. The eval pack gives a
+reviewer a concrete way to check output quality while keeping the demo stack
+simple and cheap to run. Runtime tests validate the eval file shape so the cases
+stay usable.
+
 ## What The Agent Does
 
 The `get_market_snapshot()` tool returns:
@@ -46,7 +58,7 @@ Set at least:
 
 ```bash
 DEMO_PASSWORD=your-demo-password
-DEFAULT_AGENT_MODEL=anthropic:claude-sonnet-4-5-20250929
+DEFAULT_AGENT_MODEL=anthropic:claude-opus-4-6
 ANTHROPIC_API_KEY=...
 ```
 
@@ -56,7 +68,7 @@ Run the full stack:
 docker compose up --build
 ```
 
-Open `http://localhost` and log in with `DEMO_PASSWORD`. A blank thread starts the daily briefing automatically; follow-up questions use the same chat surface.
+Open `http://localhost` and log in with `DEMO_PASSWORD`. A blank thread preloads a market briefing prompt in the composer; press Send to run it, or replace the selected text with a custom question. Follow-up questions use the same chat surface.
 
 ## VPS Deploy
 
@@ -97,7 +109,13 @@ pnpm --dir apps/web build
 Compose validation:
 
 ```bash
-docker compose config
+pnpm run compose:config
+```
+
+Full release check:
+
+```bash
+pnpm run release:check
 ```
 
 ## Troubleshooting
@@ -110,8 +128,8 @@ docker compose config
 
 Passing locally:
 
-- Runtime tests: `20 passed`
-- Frontend tests: `3 passed`
+- Runtime tests: `24 passed`
+- Frontend tests: `7 passed`
 - Nuxt production build
 - `docker compose config`
 - `docker compose build runtime web`

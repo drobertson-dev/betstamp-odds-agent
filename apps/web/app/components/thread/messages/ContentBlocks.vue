@@ -6,11 +6,13 @@ import ReasoningBlock from '~/components/thread/messages/ReasoningBlock.vue'
 import MediaBlock from '~/components/thread/messages/MediaBlock.vue'
 import ToolCallResultBlock from '~/components/thread/messages/ToolCallResultBlock.vue'
 import { getVisibleContentBlocks, isToolContentBlock } from '~/lib/tool-visibility'
+import { normalizeToolCall, type ToolCallLike } from '~/lib/tool-calls'
 
 const props = defineProps<{
   blocks: ContentBlock[]
   hideToolCalls?: boolean
   reasoningTokens?: number
+  toolCalls?: ToolCallLike[]
 }>()
 
 const isToolCallBlock = (block: ContentBlock) =>
@@ -26,18 +28,14 @@ const isMediaBlock = (block: ContentBlock) =>
   block.type === 'file' ||
   block.type === 'text-plain'
 
-const toToolCall = (block: ContentBlock) => ({
-  name: String(block.name ?? 'tool'),
-  id: String(block.id ?? block.callId ?? block.toolCallId ?? ''),
-  args: block.args ?? {},
-  type: block.type,
-})
+const toToolCall = (block: ContentBlock) =>
+  normalizeToolCall(block as ToolCallLike, props.toolCalls ?? [])
 
 const blocks = computed(() => getVisibleContentBlocks(props.blocks ?? [], props.hideToolCalls === true))
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
+  <div class="flex min-w-0 max-w-full flex-col gap-2">
     <template
       v-for="(block, idx) in blocks"
       :key="`${block.type}-${idx}`"
@@ -50,7 +48,7 @@ const blocks = computed(() => getVisibleContentBlocks(props.blocks ?? [], props.
       <ReasoningBlock
         v-else-if="block.type === 'reasoning'"
         :text="String(block.reasoning ?? '')"
-        :reasoning-tokens="props.reasoningTokens"
+        :reasoning-tokens="props.hideToolCalls ? undefined : props.reasoningTokens"
       />
 
       <MediaBlock
@@ -75,22 +73,24 @@ const blocks = computed(() => getVisibleContentBlocks(props.blocks ?? [], props.
 
       <details
         v-else-if="isToolCallChunk(block)"
-        class="rounded-md border bg-muted/40 p-3"
+        class="min-w-0 max-w-full rounded-md border bg-muted/40 p-3"
       >
         <summary class="cursor-pointer text-xs font-semibold tracking-wide text-muted-foreground">
           Partial tool call
         </summary>
         <pre
-          class="mt-2 max-h-80 overflow-auto rounded bg-muted/30 p-2 font-mono text-xs whitespace-pre-wrap"
+          class="mt-2 max-h-80 overflow-x-hidden overflow-y-auto rounded bg-muted/30 p-2 font-mono text-xs whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
           >{{ JSON.stringify(block, null, 2) }}</pre
         >
       </details>
 
       <div
         v-else-if="!isToolContentBlock(block)"
-        class="rounded-md border bg-muted/30 p-3 text-sm"
+        class="min-w-0 max-w-full rounded-md border bg-muted/30 p-3 text-sm"
       >
-        <code class="whitespace-pre-wrap">{{ JSON.stringify(block, null, 2) }}</code>
+        <code class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{{
+          JSON.stringify(block, null, 2)
+        }}</code>
       </div>
     </template>
   </div>

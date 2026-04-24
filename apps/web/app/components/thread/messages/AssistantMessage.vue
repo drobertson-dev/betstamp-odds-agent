@@ -66,6 +66,12 @@ const hasToolCalls = computed(() => {
   return 'tool_calls' in props.message && (props.message as AIMessage).tool_calls?.length
 })
 
+const messageToolCalls = computed(() =>
+  Array.isArray((props.message as AIMessage).tool_calls)
+    ? ((props.message as AIMessage).tool_calls as unknown as Record<string, unknown>[])
+    : []
+)
+
 const hasToolCallBlocks = computed(() =>
   contentBlocks.value.some(
     (block) =>
@@ -92,7 +98,7 @@ function handleRegenerate() {
 <template>
   <div
     v-if="!isToolResult || !hideToolCalls"
-    class="group mr-auto flex items-start gap-2"
+    class="group mr-auto flex max-w-full min-w-0 items-start gap-2"
   >
     <ToolResult
       v-if="isToolResult"
@@ -101,24 +107,25 @@ function handleRegenerate() {
 
     <div
       v-else
-      class="flex flex-col gap-2"
+      class="flex max-w-full min-w-0 flex-col gap-2"
     >
       <ContentBlocks
         v-if="contentBlocks.length"
         :blocks="contentBlocks"
         :hide-tool-calls="hideToolCalls"
         :reasoning-tokens="reasoningTokens"
+        :tool-calls="messageToolCalls"
       />
 
       <template v-if="!hideToolCalls">
         <ToolCalls
           v-if="hasToolCalls && !hasToolCallBlocks"
-          :tool-calls="(message as AIMessage).tool_calls"
+          :tool-calls="messageToolCalls"
         />
       </template>
 
       <MessageUsage
-        v-if="usageMetadata"
+        v-if="usageMetadata && !hideToolCalls"
         :usage="usageMetadata"
       />
 

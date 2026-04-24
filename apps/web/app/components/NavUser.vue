@@ -15,6 +15,14 @@ defineProps<{
 }>()
 
 const { isMobile } = useSidebar()
+
+async function handleLogout() {
+  await $fetch('/api/auth/logout', { method: 'POST' })
+  await navigateTo('/', { replace: true })
+  if (import.meta.client) {
+    window.location.reload()
+  }
+}
 </script>
 
 <template>
@@ -65,41 +73,7 @@ const { isMobile } = useSidebar()
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            <DropdownMenuItem>
-              <Icon
-                name="lucide:sparkles"
-                class="size-4"
-              />
-              Upgrade to Pro
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            <DropdownMenuItem>
-              <Icon
-                name="lucide:badge-check"
-                class="size-4"
-              />
-              Account
-            </DropdownMenuItem>
-            <DropdownMenuItem>
-              <Icon
-                name="lucide:credit-card"
-                class="size-4"
-              />
-              Billing
-            </DropdownMenuItem>
-            <DropdownMenuItem>
-              <Icon
-                name="lucide:bell"
-                class="size-4"
-              />
-              Notifications
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem>
+          <DropdownMenuItem @click="handleLogout">
             <Icon
               name="lucide:log-out"
               class="size-4"

@@ -10,7 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class RuntimeSettings(BaseSettings):
     service_name: str = Field(default="betstamp-odds-agent", alias="RUNTIME_SERVICE_NAME")
     agent_model: str = Field(
-        default="anthropic:claude-sonnet-4-5-20250929",
+        default="anthropic:claude-opus-4-6",
         alias="DEFAULT_AGENT_MODEL",
     )
     workspace_root: str = Field(default="/workspace", alias="WORKSPACE_ROOT")

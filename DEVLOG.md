@@ -1,6 +1,6 @@
 # DEVLOG
 
-Updated: 2026-04-23
+Updated: 2026-04-24
 
 ## AI Collaboration
 
@@ -17,13 +17,17 @@ What AI initially got wrong or had to correct:
 
 - `uv` selected Python 3.14, but a LangGraph dependency using PyO3 did not support it. The runtime now pins `>=3.13,<3.14`, matching the Python 3.13 Docker image.
 - The copied UI included `.agents/ref_docs`, so Vitest tried to run LangGraph reference tests. The copied reference tree was removed and the Vitest include/exclude config now scopes tests to this app.
-- The original UI had a generic assistant setup screen. The demo now defaults to the `agent` graph; a blank thread automatically starts the briefing prompt while the rest of the UI stays as normal chat.
+- The original UI had a generic assistant setup screen. The demo now defaults to the `agent` graph; a blank thread preloads and selects a briefing prompt while the rest of the UI stays as normal chat.
 - Docker only reads `.env` values when containers are created. After adding provider keys, the runtime/web containers need to be recreated. If the Postgres password changes after the volume exists, the local demo volume needs to be reset or the DB password must be migrated manually.
 - The official LangGraph API container requires LangGraph Cloud/LangSmith licensing for its Postgres runtime. I replaced it with a small open-source FastAPI compatibility runtime that exposes only the thread/history/run endpoints this demo UI needs.
 - The first custom `/runs/stream` endpoint buffered `ainvoke()` and only returned at the end. It now uses LangGraph `astream()` and sends incremental NDJSON events through the Nuxt websocket bridge.
 - The first compact snapshot overcorrected and omitted too much broad-brief context. The default tool output now includes all 10 game consensus rows, no-vig fair odds, exact stale timestamps, compact arbitrage/value facts, sportsbook rankings, and math/confidence notes while staying small enough for the model context.
 - The first tool-call toggle fix was incomplete: the switch was bound to `checked`, but the UI component uses `modelValue`, and unknown tool-result content blocks could still fall through to the raw JSON renderer. The toggle now uses the correct binding and shared tool-visibility filtering.
 - Deleting a test thread while a stream was finalizing exposed a post-response 404 path. The runtime now treats a missing thread during final persistence as a graceful cancellation/deletion instead of surfacing a 500 in the stream logs.
+- Broad tool outputs initially made the model spend too many tokens and encouraged it to inspect raw data. The snapshot tool now returns compact text by default, supports scoped arguments, and separates generated timestamps from line timestamps.
+- Prompt tuning briefly overcorrected into telling the model to avoid tables. That was removed; the UI now handles wide tables and long tool traces while the prompt stays focused on factual grounding.
+- The delete-thread confirmation started as a custom modal with a jarring hard mount/unmount. It now uses shadcn-style Dialog primitives with open/close animation.
+- The briefing now starts as selected composer text instead of an automatic first run, so a reviewer can press Send or type their own prompt immediately.
 
 ## Prompt Iteration
 
@@ -50,14 +54,13 @@ The final agent prompt is stricter:
 
 ## Verification Log
 
-- `uv run --python 3.13 --extra dev pytest -q` in `apps/runtime`: 20 passed.
+- `uv run --python 3.13 --extra dev pytest -q` in `apps/runtime`: 24 passed.
 - `uv run --python 3.13 --extra dev ruff check src tests`: passed.
-- `pnpm --dir apps/web test -- --run`: 3 passed.
+- `pnpm --dir apps/web test -- --run`: 7 passed.
 - `pnpm --dir apps/web build`: passed.
 - `docker compose config`: passed.
 - `docker compose build runtime web`: passed.
-- `docker compose up -d postgres redis runtime web`: all four services healthy.
-- `docker compose up -d caddy`: passed.
+- `docker compose up -d postgres redis runtime web caddy`: services healthy.
 - Caddy smoke through `http://localhost`: reached Nuxt.
 
 ## Future Improvements

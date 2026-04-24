@@ -14,6 +14,11 @@ import ScrollToBottom from '~/components/thread/ScrollToBottom.vue'
 import { BRIEFING_PROMPT, hideToolCallsFromShowPreference } from '~/lib/betstamp-demo'
 import { shouldRenderMessage } from '~/lib/tool-visibility'
 
+type ComposerTextarea = {
+  focus: () => void
+  select: () => void
+}
+
 const route = useRoute()
 
 const hideToolCalls = useRouteQuery('hideToolCalls', 'false', {
@@ -30,6 +35,7 @@ const showToolCalls = computed({
 })
 
 const input = ref('')
+const composerRef = ref<ComposerTextarea | null>(null)
 const firstTokenReceived = ref(false)
 const lastError = ref<string | undefined>(undefined)
 
@@ -51,7 +57,7 @@ const { stream } = useStream()
 const messages = computed(() => stream.messages)
 const isLoading = computed(() => stream.isLoading)
 const prevMessageLength = ref(0)
-const autoBriefStarted = ref(false)
+const briefingPromptPrefilled = ref(false)
 
 const chatStarted = computed(() => {
   return !!threadId.value || !!messages.value.length
@@ -65,7 +71,7 @@ const filteredMessages = computed(() => {
 
 const observerContainerClasses = computed(() =>
   cn(
-    'absolute inset-0 overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-track]:bg-transparent',
+    'absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-track]:bg-transparent',
     !chatStarted.value && 'mt-[25vh] flex flex-col items-stretch',
     chatStarted.value && 'grid grid-rows-[1fr_auto]'
   )
@@ -109,6 +115,7 @@ const submitText = (content: string) => {
 const handleSubmit = () => {
   if (!input.value.trim()) return
 
+  briefingPromptPrefilled.value = false
   submitText(input.value)
   input.value = ''
 }
@@ -120,6 +127,26 @@ const handleKeydown = (e: KeyboardEvent) => {
     const form = el?.closest('form')
     form?.requestSubmit()
   }
+}
+
+const selectComposerInput = async () => {
+  await nextTick()
+  if (!import.meta.client) return
+
+  requestAnimationFrame(() => {
+    composerRef.value?.focus()
+    composerRef.value?.select()
+  })
+}
+
+const prefillBriefingPrompt = async () => {
+  if (threadId.value || messages.value.length > 0 || isLoading.value || briefingPromptPrefilled.value) {
+    return
+  }
+
+  input.value = BRIEFING_PROMPT
+  briefingPromptPrefilled.value = true
+  await selectComposerInput()
 }
 
 watch(
@@ -169,18 +196,24 @@ watch(
   }
 )
 
-watch(threadId, (currentThreadId, previousThreadId) => {
-  if (!currentThreadId && previousThreadId) {
-    autoBriefStarted.value = false
+watch(threadId, async (currentThreadId) => {
+  briefingPromptPrefilled.value = false
+  if (currentThreadId) {
+    if (input.value === BRIEFING_PROMPT) input.value = ''
+    return
+  }
+  if (!currentThreadId) {
+    await prefillBriefingPrompt()
   }
 })
 
 watch(
   () => [threadId.value, messages.value.length, isLoading.value] as const,
-  ([currentThreadId, messageCount, loading]) => {
-    if (currentThreadId || messageCount > 0 || loading || autoBriefStarted.value) return
-    autoBriefStarted.value = true
-    submitText(BRIEFING_PROMPT)
+  async ([currentThreadId, messageCount, loading]) => {
+    if (currentThreadId || messageCount > 0 || loading) {
+      return
+    }
+    await prefillBriefingPrompt()
   },
   { immediate: true, flush: 'post' }
 )
@@ -193,7 +226,7 @@ watch(
       :class="observerContainerClasses"
     >
       <template #default="{ isAtBottom, scrollToBottom }">
-        <div class="mx-auto flex w-full max-w-3xl flex-col gap-4 pt-8 pb-16">
+        <div class="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4 px-4 pt-8 pb-16">
           <template
             v-for="(message, index) in filteredMessages"
             :key="message.id || `${message.type}-${index}`"
@@ -230,14 +263,13 @@ watch(
             @click="scrollToBottom"
           />
 
-          <div
-            class="relative z-10 mx-auto mb-8 w-full max-w-3xl rounded-2xl border bg-muted shadow-xs"
-          >
+          <div class="relative z-10 mx-auto mb-8 w-full max-w-5xl min-w-0 rounded-2xl border bg-muted shadow-xs">
             <form
               @submit.prevent="handleSubmit"
-              class="mx-auto grid max-w-3xl grid-rows-[1fr_auto] gap-2"
+              class="mx-auto grid max-w-5xl grid-rows-[1fr_auto] gap-2"
             >
               <Textarea
+                ref="composerRef"
                 v-model="input"
                 @keydown="handleKeydown"
                 placeholder="Type your message..."
