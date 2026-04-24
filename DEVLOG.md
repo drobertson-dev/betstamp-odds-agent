@@ -1,0 +1,61 @@
+# DEVLOG
+
+Updated: 2026-04-23
+
+## AI Collaboration
+
+I used Codex as the main implementation assistant. The useful delegation was structural and mechanical: repo inspection, carrying over the right pieces of the Waymark runtime/UI, writing repeatable tests, and keeping the Docker deployment path coherent.
+
+What I kept human-directed:
+
+- The architecture decision to use one domain snapshot tool instead of many narrow betting tools.
+- The deterministic/agentic boundary.
+- The VPS deployment requirement: Caddy public entrypoint, internal runtime/database services, named volumes.
+- The product priority: impress with agent design and correct math, not frontend chrome.
+
+What AI initially got wrong or had to correct:
+
+- `uv` selected Python 3.14, but a LangGraph dependency using PyO3 did not support it. The runtime now pins `>=3.13,<3.14`, matching the Python 3.13 Docker image.
+- The copied UI included `.agents/ref_docs`, so Vitest tried to run LangGraph reference tests. The copied reference tree was removed and the Vitest include/exclude config now scopes tests to this app.
+- The original UI had a generic assistant setup screen. The demo now defaults to the `agent` graph and exposes a direct `Generate Brief` action.
+- The official LangGraph API container requires LangGraph Cloud/LangSmith licensing for its Postgres runtime. I replaced it with a small open-source FastAPI compatibility runtime that exposes only the thread/history/run endpoints this demo UI needs.
+
+## Prompt Iteration
+
+The first prompt direction was broad: detect anomalies, analyze markets, generate a briefing, support follow-up chat.
+
+The final agent prompt is stricter:
+
+- Call `get_market_snapshot()` before a briefing.
+- Use fixed briefing sections: Market Overview, Flagged Anomalies, Value And Arbitrage Opportunities, Sportsbook Quality Rankings, Math Notes, Unknowns And Confidence.
+- Reuse thread state for follow-ups when possible.
+- Re-query with narrower scope only when needed.
+- Do not invent extra business tools.
+- Show auditable math without exposing hidden chain-of-thought.
+
+## Key Decisions
+
+- **One domain tool:** `get_market_snapshot()` computes deterministic market facts and returns a normalized snapshot. This keeps tool routing simple and gives the LLM room to act like an analyst.
+- **Lean runtime fork:** Reused the DeepAgents/LangGraph shape from `agent_runtime`, but removed GCP, Firebase, GCS, self-deploy, image-generation pieces, and licensed hosted-runtime assumptions.
+- **Docker Compose VPS target:** Caddy, Nuxt, runtime, Postgres, and Redis are enough for this demo. No MinIO/S3 clone is needed yet.
+- **External LLM API:** The app stack is self-contained, but the model stays external for reasoning quality and reliable tool use.
+- **Tests around seeded facts:** The sample data includes stale rows, outliers, and arbitrage. Tests lock those signals down directly.
+
+## Verification Log
+
+- `uv run --python 3.13 --extra dev pytest -q` in `apps/runtime`: 16 passed.
+- `pnpm --dir apps/web test -- --run`: 3 passed.
+- `pnpm --dir apps/web build`: passed.
+- `docker compose config`: passed.
+- `docker compose build runtime web`: passed.
+- `docker compose up -d postgres redis runtime web`: all four services healthy.
+- `docker compose up -d caddy`: passed.
+- Caddy smoke through `http://localhost`: reached Nuxt.
+
+## Future Improvements
+
+- Add a live odds API adapter behind the same snapshot interface.
+- Add optional MinIO only if generated report artifacts or uploaded datasets become product requirements.
+- Add a richer trace panel that summarizes tool calls separately from the chat transcript.
+- Add Playwright smoke tests against the running Compose stack.
+- Add a JSON export for each generated briefing so analysts can archive daily runs.

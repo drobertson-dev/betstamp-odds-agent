@@ -1,0 +1,114 @@
+# Betstamp Odds Agent
+
+AI-powered odds agent for the Betstamp take-home. The app ingests the provided sample odds data, computes deterministic market facts with one domain tool, and uses a DeepAgents/LangGraph agent to generate a daily briefing and answer grounded follow-up questions.
+
+## Architecture
+
+- `apps/runtime`: Python 3.13 FastAPI runtime that invokes the DeepAgents/LangGraph agent and persists demo threads in Postgres.
+- `apps/runtime/src/betstamp_agent/tools/market_snapshot.py`: the single domain tool, `get_market_snapshot()`.
+- `apps/runtime/src/betstamp_agent/domain`: typed odds loading, odds math, anomaly detection, best-price logic, vig/no-vig, arbitrage, and sportsbook quality scoring.
+- `apps/web`: Nuxt/Vue chat UI adapted from the Waymark LangGraph UI.
+- `docker-compose.yml`: VPS-ready stack with Caddy, Nuxt, the odds-agent runtime, Postgres, and Redis.
+
+The key design choice is intentionally narrow: one strong domain snapshot tool gives the model a reliable market substrate without turning the project into a fake tool zoo. The LLM handles analyst judgment, briefing structure, explanation, and follow-up dialogue.
+
+## What The Agent Does
+
+The `get_market_snapshot()` tool returns:
+
+- requested scope and games in scope
+- consensus moneyline/spread/total views
+- stale-line candidates
+- outlier candidates
+- best available prices and lines
+- vig and no-vig probabilities/fair odds
+- moneyline arbitrage candidates
+- sportsbook quality rankings
+- missing-data and confidence warnings
+
+The agent prompt requires a tool call before a daily briefing. Follow-up chat answers from the saved thread state/tool result when possible and asks for a narrower snapshot when needed.
+
+## Local Setup
+
+Copy the environment template:
+
+```bash
+cp .env.example .env
+```
+
+Set at least:
+
+```bash
+DEMO_PASSWORD=your-demo-password
+DEFAULT_AGENT_MODEL=anthropic:claude-sonnet-4-5-20250929
+ANTHROPIC_API_KEY=...
+```
+
+Run the full stack:
+
+```bash
+docker compose up --build
+```
+
+Open `http://localhost` and log in with `DEMO_PASSWORD`.
+
+## VPS Deploy
+
+1. Install Docker and Docker Compose on the VPS.
+2. Point your DNS record at the VPS.
+3. Copy the repo to the VPS.
+4. Create `.env` from `.env.example`.
+5. Set `APP_DOMAIN=your.domain.com`, `DEMO_PASSWORD`, and your LLM API key.
+6. Start the stack:
+
+```bash
+docker compose up -d --build
+```
+
+Caddy is the only public entrypoint on ports `80` and `443`. The runtime, Postgres, and Redis stay on the internal Docker network. Persistent data lives in named Docker volumes.
+
+## Development Commands
+
+Runtime tests:
+
+```bash
+cd apps/runtime
+uv run --python 3.13 --extra dev pytest -q
+```
+
+Frontend tests:
+
+```bash
+pnpm --dir apps/web test -- --run
+```
+
+Frontend production build:
+
+```bash
+pnpm --dir apps/web build
+```
+
+Compose validation:
+
+```bash
+docker compose config
+```
+
+## Current Verification
+
+Passing locally:
+
+- Runtime tests: `16 passed`
+- Frontend tests: `3 passed`
+- Nuxt production build
+- `docker compose config`
+- `docker compose build runtime web`
+- `docker compose up -d postgres redis runtime web`
+- `docker compose up -d caddy`
+- Caddy smoke: `http://localhost` returns the Nuxt app.
+
+## Notes
+
+- The bundled sample JSON is the canonical v1 dataset.
+- The stack is self-contained, but model inference uses an external provider API key.
+- No S3/MinIO service is included because the v1 app only needs database, Redis, and a workspace volume. Add object storage later if generated artifacts become part of the product.
