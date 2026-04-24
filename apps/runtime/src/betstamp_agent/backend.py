@@ -42,5 +42,5 @@ def build_runtime_backend(project_root: Path) -> tuple[BackendFactory, BaseStore
             },
         )
 
-    store: BaseStore | None = InMemoryStore() if settings.dev_mode else None
+    store: BaseStore | None = InMemoryStore()
     return _backend, store

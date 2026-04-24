@@ -17,7 +17,8 @@ What AI initially got wrong or had to correct:
 
 - `uv` selected Python 3.14, but a LangGraph dependency using PyO3 did not support it. The runtime now pins `>=3.13,<3.14`, matching the Python 3.13 Docker image.
 - The copied UI included `.agents/ref_docs`, so Vitest tried to run LangGraph reference tests. The copied reference tree was removed and the Vitest include/exclude config now scopes tests to this app.
-- The original UI had a generic assistant setup screen. The demo now defaults to the `agent` graph and exposes a direct `Generate Brief` action.
+- The original UI had a generic assistant setup screen. The demo now defaults to the `agent` graph; a blank thread automatically starts the briefing prompt while the rest of the UI stays as normal chat.
+- Docker only reads `.env` values when containers are created. After adding provider keys, the runtime/web containers need to be recreated. If the Postgres password changes after the volume exists, the local demo volume needs to be reset or the DB password must be migrated manually.
 - The official LangGraph API container requires LangGraph Cloud/LangSmith licensing for its Postgres runtime. I replaced it with a small open-source FastAPI compatibility runtime that exposes only the thread/history/run endpoints this demo UI needs.
 
 ## Prompt Iteration

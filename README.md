@@ -50,7 +50,7 @@ Run the full stack:
 docker compose up --build
 ```
 
-Open `http://localhost` and log in with `DEMO_PASSWORD`.
+Open `http://localhost` and log in with `DEMO_PASSWORD`. A blank thread starts the daily briefing automatically; follow-up questions use the same chat surface.
 
 ## VPS Deploy
 
@@ -93,6 +93,12 @@ Compose validation:
 ```bash
 docker compose config
 ```
+
+## Troubleshooting
+
+- After changing `.env`, recreate the affected containers with `docker compose up -d --force-recreate runtime web caddy`.
+- If `POSTGRES_PASSWORD` changed after the local Postgres volume was initialized, reset the demo volumes with `docker compose down -v && docker compose up -d --build`.
+- The Anthropic/OpenAI key must have active billing credits; provider billing errors are surfaced back through the chat error toast.
 
 ## Current Verification
 

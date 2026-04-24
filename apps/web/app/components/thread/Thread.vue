@@ -50,6 +50,7 @@ const { stream } = useStream()
 const messages = computed(() => stream.messages)
 const isLoading = computed(() => stream.isLoading)
 const prevMessageLength = ref(0)
+const autoBriefStarted = ref(false)
 
 const chatStarted = computed(() => {
   return !!threadId.value || !!messages.value.length
@@ -68,10 +69,6 @@ const observerContainerClasses = computed(() =>
     chatStarted.value && 'grid grid-rows-[1fr_auto]'
   )
 )
-
-const newThread = () => {
-  threadId.value = undefined
-}
 
 const handleRegenerate = (parentCheckpoint: Checkpoint | null | undefined) => {
   // Do this so the loading state is correct
@@ -106,10 +103,6 @@ const submitText = (content: string) => {
       }),
     }
   )
-}
-
-const handleGenerateBrief = () => {
-  submitText(BRIEFING_PROMPT)
 }
 
 const handleSubmit = () => {
@@ -174,6 +167,22 @@ watch(
     immediate: true,
   }
 )
+
+watch(threadId, (currentThreadId, previousThreadId) => {
+  if (!currentThreadId && previousThreadId) {
+    autoBriefStarted.value = false
+  }
+})
+
+watch(
+  () => [threadId.value, messages.value.length, isLoading.value] as const,
+  ([currentThreadId, messageCount, loading]) => {
+    if (currentThreadId || messageCount > 0 || loading || autoBriefStarted.value) return
+    autoBriefStarted.value = true
+    submitText(BRIEFING_PROMPT)
+  },
+  { immediate: true, flush: 'post' }
+)
 </script>
 
 <template>
@@ -211,17 +220,6 @@ watch(
             class="flex flex-col items-center gap-3 text-center"
           >
             <h1 class="text-2xl font-semibold tracking-tight">Betstamp Odds Agent</h1>
-            <Button
-              type="button"
-              :disabled="isLoading"
-              @click="handleGenerateBrief"
-            >
-              <Icon
-                name="lucide:file-text"
-                :size="16"
-              />
-              Generate Brief
-            </Button>
           </div>
 
           <ScrollToBottom
@@ -246,19 +244,6 @@ watch(
 
               <div class="flex items-center justify-between p-2 pt-4">
                 <div class="flex flex-wrap items-center gap-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    :disabled="isLoading"
-                    @click="handleGenerateBrief"
-                  >
-                    <Icon
-                      name="lucide:file-text"
-                      :size="15"
-                    />
-                    Generate Brief
-                  </Button>
                   <div class="flex items-center space-x-2">
                     <Switch
                       id="show-tool-calls"

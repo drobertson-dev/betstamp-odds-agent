@@ -19,6 +19,19 @@ type StreamContext = {
   streams: Map<string, AbortController>
 }
 
+const getErrorMessage = (error: unknown): string => {
+  const data = (error as { data?: unknown })?.data
+  if (data && typeof data === 'object') {
+    const detail = (data as { detail?: unknown }).detail
+    if (typeof detail === 'string') return detail
+    if (detail && typeof detail === 'object') {
+      const message = (detail as { message?: unknown }).message
+      if (typeof message === 'string') return message
+    }
+  }
+  return error instanceof Error ? error.message : 'Unknown error'
+}
+
 const ensureContext = (peer: unknown): StreamContext => {
   // @ts-expect-error - peer would need to be retyped it prefers to be inferred
   const existing = peer.context.streams
@@ -100,13 +113,14 @@ export default defineWebSocketHandler({
       console.log(`[WS] Stream complete`)
       peer.send({ type: 'end', id: data.id })
     } catch (error) {
-      console.error(`[WS] Stream error:`, error instanceof Error ? error.message : error)
+      const message = getErrorMessage(error)
+      console.error(`[WS] Stream error:`, message)
       if (!(error instanceof Error && error.name === 'AbortError')) {
         peer.send({
           type: 'error',
           id: data.id,
           error: {
-            message: error instanceof Error ? error.message : 'Unknown error',
+            message,
             name: error instanceof Error ? error.name : 'Error',
           },
         })
