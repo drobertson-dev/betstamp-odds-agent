@@ -12,6 +12,7 @@ import AssistantMessage from '~/components/thread/messages/AssistantMessage.vue'
 import AssistantMessageLoading from '~/components/thread/messages/AssistantMessageLoading.vue'
 import ScrollToBottom from '~/components/thread/ScrollToBottom.vue'
 import { BRIEFING_PROMPT, hideToolCallsFromShowPreference } from '~/lib/betstamp-demo'
+import { shouldRenderMessage } from '~/lib/tool-visibility'
 
 const route = useRoute()
 
@@ -59,7 +60,7 @@ const chatStarted = computed(() => {
 const filteredMessages = computed(() => {
   const visibleMessages = messages.value.filter((m) => !m.id?.startsWith(DO_NOT_RENDER_ID_PREFIX))
   if (!hideToolCalls.value) return visibleMessages
-  return visibleMessages.filter((m) => m.type !== 'tool')
+  return visibleMessages.filter((m) => shouldRenderMessage(m, true))
 })
 
 const observerContainerClasses = computed(() =>
@@ -248,7 +249,7 @@ watch(
                   <div class="flex items-center space-x-2">
                     <Switch
                       id="show-tool-calls"
-                      v-model:checked="showToolCalls"
+                      v-model="showToolCalls"
                     />
                     <Label for="show-tool-calls"> Tool Calls </Label>
                   </div>

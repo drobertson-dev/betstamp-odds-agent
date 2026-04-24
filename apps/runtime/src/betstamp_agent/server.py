@@ -201,6 +201,15 @@ def _save_values(thread_id: str, values: dict[str, Any], status: str = "idle") -
     return dict(row)
 
 
+def _save_values_if_present(thread_id: str, values: dict[str, Any], status: str = "idle") -> dict[str, Any] | None:
+    try:
+        return _save_values(thread_id, values, status)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return None
+        raise
+
+
 def _search_threads(body: SearchThreadsRequest) -> list[dict[str, Any]]:
     metadata_filter = body.metadata or {}
     with _connect() as conn:
@@ -521,7 +530,11 @@ async def run_stream(body: RunStreamRequest) -> StreamingResponse:
     messages = _merge_messages(existing_messages, incoming_messages)
 
     async def event_stream() -> AsyncIterator[str]:
-        await asyncio.to_thread(_save_values, body.thread_id, {"messages": messages}, "running")
+        started = await asyncio.to_thread(_save_values_if_present, body.thread_id, {"messages": messages}, "running")
+        if started is None:
+            yield _stream_line("error", {"message": "Thread not found", "name": "ThreadNotFound"})
+            return
+
         yield _stream_line("metadata", {"thread_id": body.thread_id})
 
         latest_values: dict[str, Any] = {"messages": messages}
@@ -531,7 +544,7 @@ async def run_stream(body: RunStreamRequest) -> StreamingResponse:
                     latest_values = _coerce_values(data)
                 yield _stream_line(event, data)
         except Exception as exc:
-            await asyncio.to_thread(_save_values, body.thread_id, {"messages": messages}, "error")
+            await asyncio.to_thread(_save_values_if_present, body.thread_id, {"messages": messages}, "error")
             yield _stream_line("error", {"message": str(exc), "name": exc.__class__.__name__})
             return
 
@@ -539,7 +552,11 @@ async def run_stream(body: RunStreamRequest) -> StreamingResponse:
         if artifacts:
             latest_values = {**latest_values, "betstamp_artifacts": artifacts}
 
-        saved = await asyncio.to_thread(_save_values, body.thread_id, latest_values, "idle")
+        saved = await asyncio.to_thread(_save_values_if_present, body.thread_id, latest_values, "idle")
+        if saved is None:
+            yield _stream_line("metadata", {"thread_id": body.thread_id, "status": "deleted"})
+            return
+
         yield _stream_line(
             "values",
             _coerce_values(saved.get("values")),

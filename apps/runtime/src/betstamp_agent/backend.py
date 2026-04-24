@@ -57,21 +57,20 @@ def _seed_store_memory(store: BaseStore | None) -> None:
     if store is None:
         return
 
-    existing = store.get(("filesystem",), "/betstamp-operator.md")
-    if existing is None:
-        store.put(
-            ("filesystem",),
-            "/betstamp-operator.md",
-            file_value(
-                "\n".join(
-                    [
-                        "# Betstamp Operator Memory",
-                        "",
-                        "- Treat `/artifacts/betstamp/latest-snapshot.md` as the latest deterministic market substrate.",
-                        "- Treat `/artifacts/betstamp/latest-briefing.md` as the latest generated daily brief.",
-                        "- For follow-up questions, read those artifacts before recomputing a broad snapshot.",
-                        "- Use the execution environment only as an escape hatch for deeper inspection, calculations, or quick scripts.",
-                    ]
-                )
-            ),
-        )
+    store.put(
+        ("filesystem",),
+        "/betstamp-operator.md",
+        file_value(
+            "\n".join(
+                [
+                    "# Betstamp Operator Memory",
+                    "",
+                    "- The runtime saves displayed briefings and market snapshots automatically after a run.",
+                    "- Do not call file tools to save `/artifacts/betstamp/latest-snapshot.md` or `/artifacts/betstamp/latest-briefing.md` yourself.",
+                    "- Do not append a 'saved to file' footer to user-facing briefings.",
+                    "- For follow-up questions, read `/artifacts/betstamp/latest-snapshot.md` or `/artifacts/betstamp/latest-briefing.md` only when the current thread does not already contain enough context.",
+                    "- Use the execution environment only as an escape hatch for deeper inspection, calculations, or quick scripts.",
+                ]
+            )
+        ),
+    )

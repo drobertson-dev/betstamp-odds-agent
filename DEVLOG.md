@@ -22,6 +22,8 @@ What AI initially got wrong or had to correct:
 - The official LangGraph API container requires LangGraph Cloud/LangSmith licensing for its Postgres runtime. I replaced it with a small open-source FastAPI compatibility runtime that exposes only the thread/history/run endpoints this demo UI needs.
 - The first custom `/runs/stream` endpoint buffered `ainvoke()` and only returned at the end. It now uses LangGraph `astream()` and sends incremental NDJSON events through the Nuxt websocket bridge.
 - The first compact snapshot overcorrected and omitted too much broad-brief context. The default tool output now includes all 10 game consensus rows, no-vig fair odds, exact stale timestamps, compact arbitrage/value facts, sportsbook rankings, and math/confidence notes while staying small enough for the model context.
+- The first tool-call toggle fix was incomplete: the switch was bound to `checked`, but the UI component uses `modelValue`, and unknown tool-result content blocks could still fall through to the raw JSON renderer. The toggle now uses the correct binding and shared tool-visibility filtering.
+- Deleting a test thread while a stream was finalizing exposed a post-response 404 path. The runtime now treats a missing thread during final persistence as a graceful cancellation/deletion instead of surfacing a 500 in the stream logs.
 
 ## Prompt Iteration
 
@@ -31,7 +33,7 @@ The final agent prompt is stricter:
 
 - Call `get_market_snapshot()` before a briefing.
 - Use fixed briefing sections: Market Overview, Flagged Anomalies, Value And Arbitrage Opportunities, Sportsbook Quality Rankings, Math Notes, Unknowns And Confidence.
-- Reuse thread state plus `/artifacts/betstamp/latest-snapshot.md` and `/artifacts/betstamp/latest-briefing.md` for follow-ups when possible.
+- Reuse thread state first, then read `/artifacts/betstamp/latest-snapshot.md` or `/artifacts/betstamp/latest-briefing.md` for older saved context when useful.
 - Re-query with narrower scope only when needed.
 - Do not invent extra business tools.
 - Show auditable math without exposing hidden chain-of-thought.
@@ -43,7 +45,7 @@ The final agent prompt is stricter:
 - **Docker Compose VPS target:** Caddy, Nuxt, runtime, Postgres, and Redis are enough for this demo. No MinIO/S3 clone is needed yet.
 - **External LLM API:** The app stack is self-contained, but the model stays external for reasoning quality and reliable tool use.
 - **Tests around seeded facts:** The sample data includes stale rows, outliers, and arbitrage. Tests lock those signals down directly.
-- **Persistent agent memory:** DeepAgents memory/artifact paths are backed by Postgres instead of an in-process store, so the latest generated briefing and snapshot survive container restarts.
+- **Persistent agent artifacts:** DeepAgents artifact paths are backed by Postgres instead of an in-process store, so the latest generated briefing and snapshot survive container restarts. These artifacts are runtime-owned rather than manually written by the agent during a briefing.
 - **Execution escape hatch:** The runtime keeps DeepAgents' built-in local file/shell tools pointed at the Docker `/workspace` volume for deeper inspection or quick calculation scripts when a follow-up truly needs it.
 
 ## Verification Log

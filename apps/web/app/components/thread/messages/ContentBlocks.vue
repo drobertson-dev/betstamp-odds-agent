@@ -5,6 +5,7 @@ import ToolCalls from '~/components/thread/messages/ToolCalls.vue'
 import ReasoningBlock from '~/components/thread/messages/ReasoningBlock.vue'
 import MediaBlock from '~/components/thread/messages/MediaBlock.vue'
 import ToolCallResultBlock from '~/components/thread/messages/ToolCallResultBlock.vue'
+import { getVisibleContentBlocks, isToolContentBlock } from '~/lib/tool-visibility'
 
 const props = defineProps<{
   blocks: ContentBlock[]
@@ -32,7 +33,7 @@ const toToolCall = (block: ContentBlock) => ({
   type: block.type,
 })
 
-const blocks = computed(() => props.blocks ?? [])
+const blocks = computed(() => getVisibleContentBlocks(props.blocks ?? [], props.hideToolCalls === true))
 </script>
 
 <template>
@@ -58,20 +59,22 @@ const blocks = computed(() => props.blocks ?? [])
       />
 
       <ToolCalls
-        v-else-if="isToolCallBlock(block) && !hideToolCalls"
+        v-else-if="isToolCallBlock(block)"
         :tool-calls="[toToolCall(block)]"
       />
 
       <ToolCallResultBlock
         v-else-if="
-          (block.type === 'server_tool_call_result' || block.type === 'server_tool_result') &&
-          !hideToolCalls
+          block.type === 'server_tool_call_result' ||
+          block.type === 'server_tool_result' ||
+          block.type === 'tool_call_result' ||
+          block.type === 'tool_result'
         "
         :result="block"
       />
 
       <details
-        v-else-if="isToolCallChunk(block) && !hideToolCalls"
+        v-else-if="isToolCallChunk(block)"
         class="rounded-md border bg-muted/40 p-3"
       >
         <summary class="cursor-pointer text-xs font-semibold tracking-wide text-muted-foreground">
@@ -84,7 +87,7 @@ const blocks = computed(() => props.blocks ?? [])
       </details>
 
       <div
-        v-else
+        v-else-if="!isToolContentBlock(block)"
         class="rounded-md border bg-muted/30 p-3 text-sm"
       >
         <code class="whitespace-pre-wrap">{{ JSON.stringify(block, null, 2) }}</code>

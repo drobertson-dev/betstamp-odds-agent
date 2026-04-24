@@ -6,6 +6,7 @@ from typing import Any
 from betstamp_agent.server import (
     _history_response,
     _persist_betstamp_artifacts,
+    _save_values_if_present,
     _thread_response,
 )
 from betstamp_agent.tools import get_market_snapshot
@@ -22,6 +23,9 @@ def test_prompt_requires_snapshot_before_briefing() -> None:
     assert "use `get_market_snapshot()` first" in prompt
     assert "Do not invent additional business tools" in prompt
     assert "Do not inspect the raw JSON dataset" in prompt
+    assert "Use the existing thread state first" in prompt
+    assert "runtime saves the displayed briefing" in prompt
+    assert "Do not mention that files were saved" in prompt
 
 
 def test_runtime_does_not_include_gcp_or_firebase_routes() -> None:
@@ -89,3 +93,14 @@ def test_runtime_persists_latest_snapshot_and_briefing_memory(monkeypatch: Any) 
     assert briefing["content"][0] == "# Betstamp Market Briefing"
     assert artifacts["latest_snapshot_path"] == "/artifacts/betstamp/latest-snapshot.md"
     assert artifacts["latest_briefing_path"] == "/artifacts/betstamp/latest-briefing.md"
+
+
+def test_stream_save_skips_deleted_thread(monkeypatch: Any) -> None:
+    from fastapi import HTTPException
+
+    def missing_thread(*_: Any, **__: Any) -> dict[str, Any]:
+        raise HTTPException(status_code=404, detail="Thread not found")
+
+    monkeypatch.setattr("betstamp_agent.server._save_values", missing_thread)
+
+    assert _save_values_if_present("deleted-thread", {"messages": []}, "idle") is None

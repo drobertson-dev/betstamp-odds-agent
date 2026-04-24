@@ -27,12 +27,12 @@ The `get_market_snapshot()` tool returns:
 - sportsbook quality rankings
 - missing-data and confidence warnings
 
-The agent prompt requires a tool call before a daily briefing. The runtime also saves the latest snapshot and generated briefing into DeepAgents memory paths:
+The agent prompt requires a tool call before a daily briefing. The runtime saves the latest snapshot and generated briefing into DeepAgents artifact paths after the response is produced:
 
 - `/artifacts/betstamp/latest-snapshot.md`
 - `/artifacts/betstamp/latest-briefing.md`
 
-Follow-up chat answers from saved thread state and these memory artifacts when possible, then asks for a narrower snapshot when needed. DeepAgents also provides the local `/workspace` execution environment through its built-in file and shell tools as an escape hatch for deeper inspection.
+Follow-up chat answers from saved thread state when possible. If a later turn needs older context, the agent can read these artifact paths instead of recomputing a broad snapshot. The artifacts are not injected into every prompt, and the agent is instructed not to write them manually. DeepAgents also provides the local `/workspace` execution environment through its built-in file and shell tools as an escape hatch for deeper inspection.
 
 ## Local Setup
 
