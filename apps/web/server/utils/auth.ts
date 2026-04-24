@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { createError, deleteCookie, getCookie, setCookie } from 'h3'
+import { createError, deleteCookie, getCookie, getRequestHeader, setCookie } from 'h3'
 
 const COOKIE_NAME = 'betstamp_demo_session'
 
@@ -30,10 +30,11 @@ export function requireAuthenticated(event: H3Event) {
 }
 
 export function setAuthenticated(event: H3Event) {
+  const forwardedProto = getRequestHeader(event, 'x-forwarded-proto')
   setCookie(event, COOKIE_NAME, configuredPassword(), {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: forwardedProto === 'https',
     path: '/',
     maxAge: 60 * 60 * 12,
   })
