@@ -14,7 +14,7 @@ dependencies = [
   "langgraph>=1.0.5",
   "psycopg[binary]>=3.2.0",
   "pydantic>=2.7.0",
-  "pydantic-settings>=2.4.0",
+  "pydantic-settings>=2.14.2",
   "starlette>=0.47.0",
   "uvicorn[standard]>=0.35.0",
 ]
